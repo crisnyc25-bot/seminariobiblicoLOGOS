@@ -2,8 +2,28 @@ import { createClient } from '@supabase/supabase-js';
 
 const sanitizeEnvValue = (value: unknown): string | undefined => {
   if (typeof value !== 'string') return undefined;
-  const cleaned = value.trim().replace(/^['"]|['"]$/g, '');
+  const cleaned = value.trim().replace(/^['"]|['"]$/g, '').trim();
   return cleaned.length > 0 ? cleaned : undefined;
+};
+
+const normalizeSupabaseHttpUrl = (value: unknown): string | undefined => {
+  let cleaned = sanitizeEnvValue(value);
+  if (!cleaned) return undefined;
+  cleaned = cleaned.replace(/^(?:VITE_SUPABASE_URL|SUPABASE_URL)\s*=\s*/i, '').trim();
+  cleaned = cleaned.replace(/^['"]|['"]$/g, '').trim();
+  if (!cleaned) return undefined;
+  if (!/^https?:\/\//i.test(cleaned) && /^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(cleaned)) {
+    cleaned = `https://${cleaned}`;
+  }
+  try {
+    const parsed = new URL(cleaned);
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+      return undefined;
+    }
+    return parsed.origin + parsed.pathname.replace(/\/+$/, '');
+  } catch {
+    return undefined;
+  }
 };
 
 const rawViteUrl =
@@ -16,14 +36,17 @@ const rawViteAnon =
     : undefined;
 
 const nodeEnv = typeof process !== 'undefined' && process.env ? process.env : {};
-const resolvedUrl = sanitizeEnvValue(rawViteUrl ?? nodeEnv.VITE_SUPABASE_URL ?? nodeEnv.SUPABASE_URL)?.replace(/\/+$/, '');
-const resolvedAnonKey = sanitizeEnvValue(rawViteAnon ?? nodeEnv.VITE_SUPABASE_ANON_KEY);
+const resolvedUrl = normalizeSupabaseHttpUrl(rawViteUrl ?? nodeEnv.VITE_SUPABASE_URL ?? nodeEnv.SUPABASE_URL);
+const resolvedAnonKey = sanitizeEnvValue(rawViteAnon ?? nodeEnv.VITE_SUPABASE_ANON_KEY)?.replace(
+  /^VITE_SUPABASE_ANON_KEY\s*=\s*/i,
+  ''
+);
 
 export const isSupabaseConfigured = Boolean(resolvedUrl && resolvedAnonKey);
 const isHeadlessNode = typeof window === 'undefined';
 if (!isSupabaseConfigured && !isHeadlessNode) {
   console.warn(
-    'Faltan VITE_SUPABASE_URL o VITE_SUPABASE_ANON_KEY. Configúralas como variables públicas (sin marcar Sensitive) en Vercel y haz Redeploy.'
+    'Falta una URL o clave válida de Supabase (VITE_SUPABASE_URL / VITE_SUPABASE_ANON_KEY). Revisa las variables en Vercel y haz Redeploy.'
   );
 }
 

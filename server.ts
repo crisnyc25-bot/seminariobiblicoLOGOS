@@ -103,7 +103,21 @@ function normalizeStudentType(value: unknown): "regular" | "auditor" | "graduate
 }
 
 function getSupabaseUrl(): string {
-  return (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim();
+  let raw = (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || "").trim();
+  raw = raw.replace(/^['"]|['"]$/g, "").replace(/^(?:SUPABASE_URL|VITE_SUPABASE_URL)\s*=\s*/i, "").trim();
+  raw = raw.replace(/^['"]|['"]$/g, "").trim();
+  if (raw && !/^https?:\/\//i.test(raw) && /^[a-z0-9.-]+\.[a-z]{2,}(?:\/.*)?$/i.test(raw)) {
+    raw = `https://${raw}`;
+  }
+  try {
+    const parsed = new URL(raw);
+    if (parsed.protocol === "https:" || parsed.protocol === "http:") {
+      return (parsed.origin + parsed.pathname).replace(/\/+$/, "");
+    }
+  } catch {
+    return "";
+  }
+  return "";
 }
 
 function hasSupabaseAdminConfig(): boolean {
