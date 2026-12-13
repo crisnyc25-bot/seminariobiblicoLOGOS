@@ -139,35 +139,55 @@ export function registerCalendarAndPushRoutes(app: Express, deps: ServerRouteDep
     privateKey: string;
     subject: string;
     migrationPending: boolean;
+    ephemeralKeys: boolean;
   } | null = null;
+
+  const normalizeVapidSubject = (raw?: string | null): string => {
+    const cleaned = String(raw || "").trim().replace(/^['"]|['"]$/g, "").trim();
+    if (/^(mailto:|https:\/\/)/i.test(cleaned)) return cleaned;
+    return "mailto:contacto@seminariologos.cl";
+  };
+
+  const sanitizeVapidKey = (raw?: string | null): string =>
+    String(raw || "").trim().replace(/^['"]|['"]$/g, "").trim();
 
   async function getOrInitVapidConfig(): Promise<{
     publicKey: string;
     privateKey: string;
     subject: string;
     migrationPending: boolean;
+    ephemeralKeys: boolean;
   }> {
-    const envPublic = (process.env.VAPID_PUBLIC_KEY || "").trim();
-    const envPrivate = (process.env.VAPID_PRIVATE_KEY || "").trim();
-    const envSubject = (process.env.VAPID_SUBJECT || "mailto:contacto@seminariologos.cl").trim();
+    const envPublic = sanitizeVapidKey(process.env.VAPID_PUBLIC_KEY);
+    const envPrivate = sanitizeVapidKey(process.env.VAPID_PRIVATE_KEY);
+    const envSubject = normalizeVapidSubject(process.env.VAPID_SUBJECT);
 
     if (envPublic && envPrivate) {
-      webpush.setVapidDetails(envSubject, envPublic, envPrivate);
-      return {
-        publicKey: envPublic,
-        privateKey: envPrivate,
-        subject: envSubject,
-        migrationPending: false,
-      };
+      try {
+        webpush.setVapidDetails(envSubject, envPublic, envPrivate);
+        return {
+          publicKey: envPublic,
+          privateKey: envPrivate,
+          subject: envSubject,
+          migrationPending: false,
+          ephemeralKeys: false,
+        };
+      } catch (err) {
+        console.warn("[WebPush VAPID] Variables VAPID de entorno inválidas, usando respaldo:", err);
+      }
     }
 
     if (cachedVapidKeys) {
-      webpush.setVapidDetails(
-        cachedVapidKeys.subject,
-        cachedVapidKeys.publicKey,
-        cachedVapidKeys.privateKey
-      );
-      return cachedVapidKeys;
+      try {
+        webpush.setVapidDetails(
+          cachedVapidKeys.subject,
+          cachedVapidKeys.publicKey,
+          cachedVapidKeys.privateKey
+        );
+        return cachedVapidKeys;
+      } catch {
+        cachedVapidKeys = null;
+      }
     }
 
     let migrationPending = false;
@@ -185,18 +205,24 @@ export function registerCalendarAndPushRoutes(app: Express, deps: ServerRouteDep
             migrationPending = true;
           }
         } else if (data?.public_key && data?.private_key) {
-          cachedVapidKeys = {
-            publicKey: data.public_key,
-            privateKey: data.private_key,
-            subject: data.subject || envSubject,
-            migrationPending: false,
-          };
-          webpush.setVapidDetails(
-            cachedVapidKeys.subject,
-            cachedVapidKeys.publicKey,
-            cachedVapidKeys.privateKey
-          );
-          return cachedVapidKeys;
+          const dbPub = sanitizeVapidKey(data.public_key);
+          const dbPriv = sanitizeVapidKey(data.private_key);
+          const dbSubject = normalizeVapidSubject(data.subject || envSubject);
+          if (dbPub && dbPriv) {
+            try {
+              webpush.setVapidDetails(dbSubject, dbPub, dbPriv);
+              cachedVapidKeys = {
+                publicKey: dbPub,
+                privateKey: dbPriv,
+                subject: dbSubject,
+                migrationPending: false,
+                ephemeralKeys: false,
+              };
+              return cachedVapidKeys;
+            } catch (err) {
+              console.warn("[WebPush VAPID] Clave almacenada en push_vapid_config inválida, regenerando:", err);
+            }
+          }
         }
       } catch {
         migrationPending = true;
@@ -204,6 +230,7 @@ export function registerCalendarAndPushRoutes(app: Express, deps: ServerRouteDep
     }
 
     const generated = webpush.generateVAPIDKeys();
+    let persisted = false;
     if (hasSupabaseAdminConfig() && !migrationPending) {
       try {
         const supabaseAdmin = getSupabaseAdmin();
@@ -219,21 +246,26 @@ export function registerCalendarAndPushRoutes(app: Express, deps: ServerRouteDep
             },
             { onConflict: "id" }
           );
-        if (upsertErr && isMissingRelationOrSchemaErr(upsertErr, "push_vapid_config")) {
-          migrationPending = true;
+        if (upsertErr) {
+          if (isMissingRelationOrSchemaErr(upsertErr, "push_vapid_config")) {
+            migrationPending = true;
+          }
+        } else {
+          persisted = true;
         }
       } catch {
         migrationPending = true;
       }
     }
 
+    webpush.setVapidDetails(envSubject, generated.publicKey, generated.privateKey);
     cachedVapidKeys = {
       publicKey: generated.publicKey,
       privateKey: generated.privateKey,
       subject: envSubject,
       migrationPending,
+      ephemeralKeys: !persisted,
     };
-    webpush.setVapidDetails(envSubject, generated.publicKey, generated.privateKey);
     return cachedVapidKeys;
   }
 
@@ -738,14 +770,16 @@ export function registerCalendarAndPushRoutes(app: Express, deps: ServerRouteDep
   // --- Endpoints de Notificaciones Push PWA ---
   app.get("/api/push/public-key", requireAuth, async (_req: AuthenticatedRequest, res) => {
     try {
+      res.setHeader("Cache-Control", "no-store, max-age=0");
       const vapid = await getOrInitVapidConfig();
       return res.json({
         publicKey: vapid.publicKey,
         migrationPending: vapid.migrationPending,
+        ephemeralKeys: vapid.ephemeralKeys,
       });
     } catch (error: any) {
       console.error("Error obteniendo clave pública VAPID:", error);
-      return res.status(500).json({ error: "No se pudo inicializar Web Push en el servidor." });
+      return res.status(500).json({ error: error?.message || "No se pudo inicializar Web Push en el servidor." });
     }
   });
 

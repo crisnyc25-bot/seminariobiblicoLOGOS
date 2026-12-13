@@ -48,41 +48,93 @@ async function ensurePushServiceWorker(): Promise<ServiceWorkerRegistration> {
     throw new Error('Este navegador no soporta Service Workers.');
   }
 
-  let registration = await navigator.serviceWorker.getRegistration();
-  if (!registration) {
+  let registration =
+    (await navigator.serviceWorker.getRegistration('/')) ||
+    (await navigator.serviceWorker.getRegistration());
+
+  if (registration) {
+    registration.update().catch(() => {});
+  } else {
     registration = await navigator.serviceWorker.register('/sw-push.js', { scope: '/' });
   }
 
-  const readyReg = await navigator.serviceWorker.ready;
-  return readyReg || registration;
+  const timeoutPromise = new Promise<ServiceWorkerRegistration>((resolve) => {
+    setTimeout(() => resolve(registration as ServiceWorkerRegistration), 6000);
+  });
+
+  const readyReg = await Promise.race([navigator.serviceWorker.ready, timeoutPromise]).catch(
+    () => registration as ServiceWorkerRegistration
+  );
+
+  const finalReg = readyReg || registration;
+  if (!finalReg?.pushManager) {
+    throw new Error(
+      'Este navegador no expone PushManager. En iPhone o iPad instala primero el portal en tu pantalla de inicio.'
+    );
+  }
+  return finalReg;
 }
 
 export const pushNotificationService = {
   async getCurrentBrowserSubscription(): Promise<PushSubscription | null> {
     if (!isPushSupported()) return null;
     try {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (!reg) return null;
+      const reg =
+        (await navigator.serviceWorker.getRegistration('/')) ||
+        (await navigator.serviceWorker.getRegistration());
+      if (!reg?.pushManager) return null;
       return await reg.pushManager.getSubscription();
     } catch {
       return null;
     }
   },
 
-  async getPublicKey(): Promise<{ publicKey: string; migrationPending: boolean }> {
-    const res = await authFetch('/api/push/public-key');
-    const data = await res.json().catch(() => ({}));
-    if (!res.ok || !data?.publicKey) {
-      throw new Error(data?.error || 'No se pudo obtener la configuración de notificaciones.');
+  async getPublicKey(): Promise<{
+    publicKey: string;
+    migrationPending: boolean;
+    ephemeralKeys: boolean;
+  }> {
+    const res = await authFetch('/api/push/public-key', { cache: 'no-store' });
+    const rawText = await res.text();
+
+    let data: any = null;
+    try {
+      data = rawText ? JSON.parse(rawText) : null;
+    } catch {
+      data = null;
     }
+
+    if (!res.ok) {
+      if (data?.error) {
+        throw new Error(String(data.error));
+      }
+      if (res.status === 401) {
+        throw new Error('Tu sesión expiró (HTTP 401). Cierra sesión e inicia sesión nuevamente.');
+      }
+      throw new Error(
+        `Error del servidor (HTTP ${res.status}) al consultar /api/push/public-key. Si estás en Vercel, verifica haber subido los últimos cambios a GitHub y hecho Redeploy.`
+      );
+    }
+
+    if (rawText.trim().startsWith('<') || !data || typeof data !== 'object') {
+      throw new Error(
+        'El navegador recibió HTML en vez de JSON en /api/push/public-key (caché PWA antigua o despliegue pendiente). Recarga forzando limpieza de caché.'
+      );
+    }
+
+    if (!data.publicKey) {
+      throw new Error('El servidor respondió sin clave pública VAPID.');
+    }
+
     return {
       publicKey: String(data.publicKey),
-      migrationPending: Boolean(data?.migrationPending),
+      migrationPending: Boolean(data.migrationPending),
+      ephemeralKeys: Boolean(data.ephemeralKeys),
     };
   },
 
   async getMyDevices(): Promise<{ devices: PushDeviceSummary[]; migrationPending: boolean }> {
-    const res = await authFetch('/api/push/subscriptions');
+    const res = await authFetch('/api/push/subscriptions', { cache: 'no-store' });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
       throw new Error(data?.error || 'No se pudieron consultar los dispositivos activos.');
@@ -95,7 +147,7 @@ export const pushNotificationService = {
 
   async subscribeCurrentDevice(
     preferences: PushPreferences = DEFAULT_PUSH_PREFERENCES
-  ): Promise<{ device: PushDeviceSummary; migrationPending: boolean }> {
+  ): Promise<{ device: PushDeviceSummary; migrationPending: boolean; ephemeralKeys: boolean }> {
     if (!isPushSupported()) {
       throw new Error('Tu navegador o dispositivo no es compatible con notificaciones Push web.');
     }
@@ -110,7 +162,7 @@ export const pushNotificationService = {
       throw new Error('No se otorgó permiso para mostrar notificaciones.');
     }
 
-    const { publicKey } = await this.getPublicKey();
+    const { publicKey, ephemeralKeys } = await this.getPublicKey();
     const reg = await ensurePushServiceWorker();
     let sub = await reg.pushManager.getSubscription();
 
@@ -139,6 +191,7 @@ export const pushNotificationService = {
     return {
       device: data.device,
       migrationPending: Boolean(data?.migrationPending),
+      ephemeralKeys,
     };
   },
 

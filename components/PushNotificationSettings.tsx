@@ -76,8 +76,12 @@ export const PushNotificationSettings: React.FC<PushNotificationSettingsProps> =
       setPermission(getNotificationPermission());
       await refreshState();
       setFeedback({
-        type: res.migrationPending ? 'warning' : 'success',
-        text: 'Notificaciones Push activadas en este dispositivo.',
+        type: res.migrationPending || res.ephemeralKeys ? 'warning' : 'success',
+        text: res.ephemeralKeys
+          ? 'Notificaciones activadas, pero falta configurar SUPABASE_SERVICE_ROLE_KEY (o VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY) en el servidor para persistir las llaves.'
+          : res.migrationPending
+            ? 'Notificaciones activadas temporalmente. Ejecuta el SQL de Push en Admin → Salud SQL.'
+            : 'Notificaciones Push activadas en este dispositivo.',
       });
     } catch (err: any) {
       setPermission(getNotificationPermission());
