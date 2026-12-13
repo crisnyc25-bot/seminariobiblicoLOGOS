@@ -116,7 +116,27 @@
           const btn = document.createElement('button');
           btn.setAttribute('style', 'width: 100%; padding: 16px; background: #fad02c; color: #040c18; border: none; border-radius: 14px; font-weight: 800; cursor: pointer;');
           btn.textContent = 'REINTENTAR ACCESO';
-          btn.onclick = function() { location.reload(); };
+          btn.onclick = function() {
+            var finishReload = function() { location.reload(); };
+            try {
+              var tasks = [];
+              if ('serviceWorker' in navigator && navigator.serviceWorker.getRegistrations) {
+                tasks.push(navigator.serviceWorker.getRegistrations().then(function(regs) {
+                  return Promise.all(regs.map(function(r) { return r.unregister(); }));
+                }));
+              }
+              if ('caches' in window && caches.keys) {
+                tasks.push(caches.keys().then(function(keys) {
+                  return Promise.all(keys.map(function(k) { return caches.delete(k); }));
+                }));
+              }
+              if (tasks.length > 0) {
+                Promise.all(tasks).then(finishReload).catch(finishReload);
+                return;
+              }
+            } catch (e) {}
+            finishReload();
+          };
 
           wrapper.appendChild(icon);
           wrapper.appendChild(title);

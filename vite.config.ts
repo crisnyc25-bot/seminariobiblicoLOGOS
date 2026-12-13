@@ -61,6 +61,7 @@ export default defineConfig(({ mode }) => {
             ],
           },
           workbox: {
+            cleanupOutdatedCaches: true,
             importScripts: ['/sw-push.js'],
             maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
             globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
