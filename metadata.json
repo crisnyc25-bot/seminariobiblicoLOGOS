@@ -1,0 +1,8 @@
+{
+  "name": "Seminario Bíblico Logos Portal",
+  "description": "Plataforma académica integral del Seminario Bíblico Logos con acceso a clases, materiales de estudio, calificaciones, calendario, pagos y comunidad.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

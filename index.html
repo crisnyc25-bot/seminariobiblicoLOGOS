@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Seminario Bíblico Logos</title>
+    <meta name="description" content="Una comunidad de formación cristocéntrica que capacita a creyentes y líderes mediante una enseñanza bíblica continua, accesible e integral.">
+
+    <!-- Google Fonts: Plus Jakarta Sans (Display/UI), Source Serif 4 + Lora (Editorial/Escrituras), JetBrains Mono (Datos tabulares) -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;700&family=Lora:ital,wght@0,500;0,600;1,400;1,600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..700;1,8..60,400..600&display=swap" rel="stylesheet">
+
+    <!-- Inicialización inmediata de Identidad Visual (Tecnológico o Editorial) y Tema -->
+    <script>
+      (function () {
+        try {
+          var savedIdentity = localStorage.getItem('sbl_visual_identity');
+          var savedTheme = localStorage.getItem('theme');
+          var root = document.documentElement;
+          if (savedIdentity === 'editorial') {
+            root.classList.add('sbl-editorial');
+            root.classList.remove('dark', 'sunset');
+            root.setAttribute('data-sbl-identity', 'editorial');
+          } else {
+            root.classList.remove('sbl-editorial');
+            root.setAttribute('data-sbl-identity', 'tech');
+            if (savedTheme === 'light') {
+              root.classList.remove('dark', 'sunset');
+            } else if (savedTheme === 'sunset') {
+              root.classList.add('dark', 'sunset');
+            } else {
+              root.classList.add('dark');
+              root.classList.remove('sunset');
+            }
+          }
+        } catch (e) {
+          document.documentElement.classList.add('dark');
+          document.documentElement.classList.remove('sunset', 'sbl-editorial');
+        }
+      })();
+    </script>
+
+    <meta name="theme-color" content="#0a3352">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Logos SBL">
+
+    <!-- Favicon e Iconos PWA -->
+    <link rel="icon" type="image/png" href="/pwa-192x192.png">
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+
+    <!-- Open Graph / Facebook / WhatsApp -->
+    <meta property="og:type" content="website">
+    <meta property="og:title" content="Seminario Bíblico Logos">
+    <meta property="og:description" content="Plataforma académica integral del Seminario Bíblico Logos con acceso a clases, materiales de estudio, calificaciones, calendario, pagos y comunidad.">
+    <meta property="og:image" content="https://srdfctzgawswykdvlvob.supabase.co/storage/v1/object/public/assets/Portal%20de%20Estudiantes%20BANNER.png">
+
+    <!-- Twitter -->
+    <meta property="twitter:card" content="summary_large_image">
+    <meta property="twitter:title" content="Seminario Bíblico Logos">
+    <meta property="twitter:description" content="Plataforma académica integral del Seminario Bíblico Logos con acceso a clases, materiales de estudio, calificaciones, calendario, pagos y comunidad.">
+    <meta property="twitter:image" content="https://srdfctzgawswykdvlvob.supabase.co/storage/v1/object/public/assets/Portal%20de%20Estudiantes%20BANNER.png">
+
+    <!-- Carga asíncrona no bloqueante de Font Awesome compatible con CSP estricta -->
+    <link rel="preconnect" href="https://cdnjs.cloudflare.com" crossorigin>
+    <link id="sbl-fa-css" rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" media="print">
+    <script>
+      (function () {
+        var fa = document.getElementById('sbl-fa-css');
+        if (!fa) return;
+        if (fa.sheet) {
+          fa.media = 'all';
+        } else {
+          fa.addEventListener('load', function () {
+            fa.media = 'all';
+          });
+        }
+      })();
+    </script>
+    <noscript><link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"></noscript>
+</head>
+<body class="bg-[#040c18] text-slate-100 min-h-screen antialiased">
+    <div id="root"></div>
+
+    <script>
+      window.onerror = function(message, source, lineno, colno, error) {
+        console.error("Error detectado:", {message, source, lineno, colno, error});
+        const root = document.getElementById('root');
+        if (root && root.innerHTML.trim() === '') {
+          const wrapper = document.createElement('div');
+          wrapper.setAttribute('style', "padding: 40px; color: #f8fafc; background: rgba(7, 22, 40, 0.9); border-radius: 32px; margin: 60px auto; max-width: 550px; font-family: 'Plus Jakarta Sans', sans-serif; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.6); border: 1px solid rgba(255,255,255,0.14); text-align: center;");
+
+          const icon = document.createElement('div');
+          icon.setAttribute('style', 'font-size: 44px; margin-bottom: 20px;');
+          icon.textContent = '🛡️';
+
+          const title = document.createElement('h3');
+          title.setAttribute('style', 'margin-top:0; font-weight: 800; font-size: 22px; color: #ffffff;');
+          title.textContent = 'Error Crítico de Carga';
+
+          const desc = document.createElement('p');
+          desc.setAttribute('style', 'color: #cbd5e1; font-size: 15px; line-height: 1.6; margin-bottom: 24px;');
+          desc.textContent = 'Se ha detectado un conflicto en los módulos del sistema. Por favor, limpia la caché del navegador o presiona el botón de reintento.';
+
+          const box = document.createElement('div');
+          box.setAttribute('style', 'background: rgba(4, 12, 24, 0.7); padding: 15px; border-radius: 12px; font-size: 11px; color: #94a3b8; margin: 20px 0; text-align: left; overflow-x: auto; font-family: monospace; border: 1px solid rgba(255,255,255,0.08);');
+          const detailLine = document.createElement('div');
+          detailLine.textContent = 'Detalle: ' + String(message || 'Error de ejecución');
+          const sourceLine = document.createElement('div');
+          sourceLine.textContent = 'Origen: ' + String(source || 'Módulo Interno');
+          box.appendChild(detailLine);
+          box.appendChild(sourceLine);
+
+          const btn = document.createElement('button');
+          btn.setAttribute('style', 'width: 100%; padding: 16px; background: #fad02c; color: #040c18; border: none; border-radius: 14px; font-weight: 800; cursor: pointer;');
+          btn.textContent = 'REINTENTAR ACCESO';
+          btn.onclick = function() { location.reload(); };
+
+          wrapper.appendChild(icon);
+          wrapper.appendChild(title);
+          wrapper.appendChild(desc);
+          wrapper.appendChild(box);
+          wrapper.appendChild(btn);
+          root.appendChild(wrapper);
+        }
+        return false;
+      };
+    </script>
+
+    <!-- Cargar la aplicación -->
+    <script type="module" src="/index.tsx"></script>
+</body>
+</html>
