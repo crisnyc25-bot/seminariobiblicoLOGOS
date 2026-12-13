@@ -7,7 +7,7 @@ import {
   CommunityCategory,
   ChatPollData
 } from '../types';
-import { supabase } from '../supabase';
+import { supabase, isSupabaseConfigured } from '../supabase';
 import { authFetch } from '../services/authFetch';
 import { MODULES_BY_YEAR } from '../constants';
 import { markChatChannelAsSeen } from '../services/chatUnreadService';
@@ -218,14 +218,30 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
   const [showChatSearch, setShowChatSearch] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
 
-  // Tiempo real (WebSocket con respaldo por sondeo en serverless)
+  // Tiempo real (Supabase Realtime multi-instancia + WebSocket local con respaldo)
   const [wsConnected, setWsConnected] = useState(false);
+  const [realtimeConnected, setRealtimeConnected] = useState(false);
   const [pollingMode, setPollingMode] = useState(false);
   const [onlineUsers, setOnlineUsers] = useState<OnlineUser[]>([]);
   const [typingUsers, setTypingUsers] = useState<Record<string, string>>({});
   const wsRef = useRef<WebSocket | null>(null);
+  const wsConnectedRef = useRef(false);
+  wsConnectedRef.current = wsConnected;
+  const realtimeConnectedRef = useRef(false);
+  realtimeConnectedRef.current = realtimeConnected;
+  const realtimeChannelRef = useRef<ReturnType<typeof supabase.channel> | null>(null);
+  const realtimeSyncTimerRef = useRef<number | null>(null);
+  const seenMentionIdsRef = useRef<Set<string>>(new Set());
   const selectedChannelRef = useRef(selectedChannel);
   selectedChannelRef.current = selectedChannel;
+  const messagesRef = useRef<CommunityPost[]>([]);
+  messagesRef.current = messages;
+
+  const isUserAllowedInChannel = useCallback(
+    (channelKey: string) =>
+      isStaff || channelKey === 'general' || channelKey === 'prayer' || channelKey === ownYearChannelKey,
+    [isStaff, ownYearChannelKey]
+  );
 
   // Compositor estilo WhatsApp
   const [draft, setDraft] = useState('');
@@ -350,6 +366,7 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
   // Cargar mensajes y nómina de menciones al cambiar de grupo
   useEffect(() => {
     setTypingUsers({});
+    setOnlineUsers([]);
     setReplyingTo(null);
     setMentionQuery(null);
     setSelectedCategory(selectedChannel === 'prayer' ? 'prayer' : 'question');
@@ -366,7 +383,7 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     }
   }, [selectedChannel, fetchMessages, fetchRoster]);
 
-  // Conexión WebSocket en tiempo real (con respaldo por sondeo visible en entornos serverless como Vercel)
+  // Conexión WebSocket local en entornos Node persistentes (se omite limpiamente en Vercel Serverless)
   useEffect(() => {
     if (!user?.id) return;
     let isCancelled = false;
@@ -376,17 +393,36 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     let retryDelay = 1200;
     let hasConnectedOnce = false;
     let initialFailures = 0;
-    const MAX_INITIAL_WS_FAILURES = 2;
+    const MAX_INITIAL_WS_FAILURES = 1;
 
     const startFallbackPolling = () => {
-      if (fallbackPollTimer || isCancelled) return;
+      if (fallbackPollTimer || isCancelled || realtimeConnectedRef.current) return;
       setPollingMode(true);
       fallbackPollTimer = window.setInterval(() => {
-        if (!isCancelled && document.visibilityState === 'visible') {
+        if (!isCancelled && !realtimeConnectedRef.current && !wsConnectedRef.current && document.visibilityState === 'visible') {
           void fetchMessages(selectedChannelRef.current, true, true);
         }
       }, 15000);
     };
+
+    const isVercelDeployment =
+      typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
+    let wsMarkedUnsupported = false;
+    try {
+      wsMarkedUnsupported = sessionStorage.getItem('sbl_ws_unsupported') === '1';
+    } catch {
+      // Ignorar bloqueo de sessionStorage
+    }
+
+    if (isVercelDeployment || wsMarkedUnsupported) {
+      if (!isSupabaseConfigured) {
+        startFallbackPolling();
+      }
+      return () => {
+        isCancelled = true;
+        if (fallbackPollTimer) window.clearInterval(fallbackPollTimer);
+      };
+    }
 
     const connectWs = async () => {
       try {
@@ -433,14 +469,14 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
 
             if (payload.type === 'auth:ok' || payload.type === 'channel:joined') {
               setWsConnected(true);
-              if (Array.isArray(payload.onlineUsers)) {
+              if (Array.isArray(payload.onlineUsers) && !realtimeConnectedRef.current) {
                 setOnlineUsers(payload.onlineUsers);
               }
               return;
             }
 
             if (payload.type === 'presence:update' && payload.channelKey === selectedChannelRef.current) {
-              if (Array.isArray(payload.onlineUsers)) {
+              if (Array.isArray(payload.onlineUsers) && !realtimeConnectedRef.current) {
                 setOnlineUsers(payload.onlineUsers);
               }
               return;
@@ -521,15 +557,19 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
             }
 
             if (payload.type === 'chat:mention:notify' && payload.messageId) {
-              setMentionBanner({
-                id: `${payload.messageId}-${Date.now()}`,
-                channelKey: String(payload.channelKey || selectedChannelRef.current),
-                channelLabel: String(payload.channelLabel || 'Comunidad'),
-                messageId: String(payload.messageId),
-                senderName: String(payload.senderName || 'Un compañero'),
-                kind: payload.kind === 'reply' ? 'reply' : 'mention',
-                preview: String(payload.preview || ''),
-              });
+              const msgId = String(payload.messageId);
+              if (!seenMentionIdsRef.current.has(msgId)) {
+                seenMentionIdsRef.current.add(msgId);
+                setMentionBanner({
+                  id: `${msgId}-${Date.now()}`,
+                  channelKey: String(payload.channelKey || selectedChannelRef.current),
+                  channelLabel: String(payload.channelLabel || 'Comunidad'),
+                  messageId: msgId,
+                  senderName: String(payload.senderName || 'Un compañero'),
+                  kind: payload.kind === 'reply' ? 'reply' : 'mention',
+                  preview: String(payload.preview || ''),
+                });
+              }
             }
           } catch {
             // Ignorar payload inválido
@@ -546,7 +586,14 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
           if (!hasConnectedOnce) {
             initialFailures += 1;
             if (initialFailures >= MAX_INITIAL_WS_FAILURES) {
-              startFallbackPolling();
+              try {
+                sessionStorage.setItem('sbl_ws_unsupported', '1');
+              } catch {
+                // Ignorar bloqueo de sessionStorage
+              }
+              if (!isSupabaseConfigured) {
+                startFallbackPolling();
+              }
               return;
             }
           }
@@ -565,7 +612,14 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
           if (!hasConnectedOnce) {
             initialFailures += 1;
             if (initialFailures >= MAX_INITIAL_WS_FAILURES) {
-              startFallbackPolling();
+              try {
+                sessionStorage.setItem('sbl_ws_unsupported', '1');
+              } catch {
+                // Ignorar bloqueo de sessionStorage
+              }
+              if (!isSupabaseConfigured) {
+                startFallbackPolling();
+              }
               return;
             }
           }
@@ -591,6 +645,252 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     };
   }, [user?.id, scrollToBottom, fetchMessages]);
 
+  // Motor principal en tiempo real vía Supabase Realtime (<1s en Vercel y multi-instancia)
+  useEffect(() => {
+    if (!user?.id || !isSupabaseConfigured || !isUserAllowedInChannel(selectedChannel)) {
+      setRealtimeConnected(false);
+      return;
+    }
+
+    let isCancelled = false;
+    let fallbackPollTimer: number | null = null;
+
+    const scheduleSilentSync = () => {
+      if (realtimeSyncTimerRef.current) {
+        window.clearTimeout(realtimeSyncTimerRef.current);
+      }
+      realtimeSyncTimerRef.current = window.setTimeout(() => {
+        if (!isCancelled) {
+          void fetchMessages(selectedChannelRef.current, true, true);
+        }
+      }, 280);
+    };
+
+    const channel = supabase.channel(`sbl-chat:${selectedChannel}`, {
+      config: {
+        presence: { key: user.id },
+      },
+    });
+    realtimeChannelRef.current = channel;
+
+    channel
+      .on('presence', { event: 'sync' }, () => {
+        if (isCancelled) return;
+        const state = channel.presenceState();
+        const deduped = new Map<string, OnlineUser>();
+        for (const entries of Object.values(state)) {
+          if (!Array.isArray(entries)) continue;
+          for (const entry of entries as any[]) {
+            const uid = String(entry?.userId || entry?.presence_ref || '').trim();
+            if (!uid) continue;
+            const rawRole = String(entry?.role || 'student');
+            const role: OnlineUser['role'] =
+              rawRole === 'admin' || rawRole === 'teacher' ? rawRole : 'student';
+            deduped.set(uid, {
+              userId: uid,
+              fullName: String(entry?.fullName || 'Miembro'),
+              role,
+            });
+          }
+        }
+        setOnlineUsers(Array.from(deduped.values()));
+      })
+      .on('broadcast', { event: 'typing' }, ({ payload }) => {
+        if (isCancelled || !payload || typeof payload !== 'object') return;
+        const uid = String((payload as any).userId || '');
+        const fullName = String((payload as any).fullName || 'Alguien');
+        const isTyping = Boolean((payload as any).isTyping);
+        if (!uid || uid === user.id) return;
+        setTypingUsers((prev) => {
+          const next = { ...prev };
+          if (isTyping) {
+            next[uid] = fullName;
+          } else {
+            delete next[uid];
+          }
+          return next;
+        });
+      })
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'community_posts',
+          filter: `channel_key=eq.${selectedChannel}`,
+        },
+        (payload) => {
+          if (isCancelled) return;
+          if (payload.eventType === 'INSERT') {
+            const incoming = payload.new as CommunityPost | undefined;
+            if (!incoming?.id || incoming.channel_key !== selectedChannelRef.current) return;
+            if (!isUserAllowedInChannel(incoming.channel_key)) return;
+
+            setTypingUsers((prev) => {
+              if (!prev[incoming.author_id]) return prev;
+              const copy = { ...prev };
+              delete copy[incoming.author_id];
+              return copy;
+            });
+
+            setMessages((prev) => {
+              if (prev.some((m) => m.id === incoming.id)) return prev;
+              return [...prev, incoming];
+            });
+
+            markChatChannelAsSeen(user.id, selectedChannelRef.current, incoming.created_at);
+
+            const el = streamRef.current;
+            const isNearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 180;
+            if (isNearBottom || incoming.author_id === user.id) {
+              requestAnimationFrame(() => scrollToBottom(true));
+            }
+
+            if (incoming.author_id !== user.id && !seenMentionIdsRef.current.has(incoming.id)) {
+              const lowerContent = (incoming.content || '').toLowerCase();
+              const selfNameLower = (user.full_name || '').trim().toLowerCase();
+              const isMention =
+                (Array.isArray(incoming.mentioned_user_ids) &&
+                  incoming.mentioned_user_ids.includes(user.id)) ||
+                Boolean(selfNameLower && lowerContent.includes(`@${selfNameLower}`));
+              const isReplyToMe =
+                Boolean(
+                  incoming.reply_to_id &&
+                    messagesRef.current.some(
+                      (m) => m.id === incoming.reply_to_id && m.author_id === user.id
+                    )
+                ) ||
+                Boolean(user.full_name && incoming.reply_to_author === user.full_name);
+
+              if (isMention || isReplyToMe) {
+                seenMentionIdsRef.current.add(incoming.id);
+                const channelMeta = CHANNELS.find((c) => c.key === incoming.channel_key);
+                const cleanPreview =
+                  extractMediaAndCleanText(incoming).cleanText || incoming.title || '';
+                setMentionBanner({
+                  id: `${incoming.id}-${Date.now()}`,
+                  channelKey: incoming.channel_key,
+                  channelLabel: channelMeta?.label || 'Comunidad',
+                  messageId: incoming.id,
+                  senderName: incoming.author_name || 'Un compañero',
+                  kind: isMention ? 'mention' : 'reply',
+                  preview: cleanPreview.slice(0, 120),
+                });
+              }
+            }
+            return;
+          }
+
+          if (payload.eventType === 'UPDATE') {
+            const updated = payload.new as Partial<CommunityPost> | undefined;
+            if (!updated?.id) return;
+            setMessages((prev) =>
+              prev.map((m) => {
+                if (m.id !== updated.id) return m;
+                let mergedPoll = m.poll_data;
+                if (updated.poll_data && Array.isArray(updated.poll_data.options)) {
+                  const prevPoll = m.poll_data;
+                  mergedPoll = {
+                    ...updated.poll_data,
+                    options: updated.poll_data.options.map((opt, idx) => ({
+                      ...opt,
+                      voted_by_me: prevPoll?.options?.[idx]?.voted_by_me ?? false,
+                    })),
+                  };
+                }
+                return {
+                  ...m,
+                  is_pinned:
+                    typeof updated.is_pinned === 'boolean' ? updated.is_pinned : m.is_pinned,
+                  content: typeof updated.content === 'string' ? updated.content : m.content,
+                  poll_data: mergedPoll,
+                };
+              })
+            );
+            return;
+          }
+
+          if (payload.eventType === 'DELETE') {
+            const deletedId = String((payload.old as any)?.id || '');
+            if (!deletedId) return;
+            setMessages((prev) => prev.filter((m) => m.id !== deletedId));
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_poll_votes' },
+        (payload) => {
+          if (isCancelled) return;
+          const postId = String((payload.new as any)?.post_id || (payload.old as any)?.post_id || '');
+          if (!postId || !messagesRef.current.some((m) => m.id === postId)) return;
+          scheduleSilentSync();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'community_comments' },
+        (payload) => {
+          if (isCancelled) return;
+          const postId = String((payload.new as any)?.post_id || (payload.old as any)?.post_id || '');
+          if (!postId || !messagesRef.current.some((m) => m.id === postId)) return;
+          scheduleSilentSync();
+        }
+      )
+      .subscribe(async (status) => {
+        if (isCancelled) return;
+        if (status === 'SUBSCRIBED') {
+          setRealtimeConnected(true);
+          setPollingMode(false);
+          if (fallbackPollTimer) {
+            window.clearInterval(fallbackPollTimer);
+            fallbackPollTimer = null;
+          }
+          try {
+            await channel.track({
+              userId: user.id,
+              fullName: user.full_name || 'Miembro',
+              role: user.role || 'student',
+            });
+          } catch {
+            // Ignorar error transitorio de presencia
+          }
+        } else if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+          setRealtimeConnected(false);
+          if (!wsConnectedRef.current && !fallbackPollTimer) {
+            setPollingMode(true);
+            fallbackPollTimer = window.setInterval(() => {
+              if (!isCancelled && document.visibilityState === 'visible') {
+                void fetchMessages(selectedChannelRef.current, true, true);
+              }
+            }, 18000);
+          }
+        }
+      });
+
+    return () => {
+      isCancelled = true;
+      setRealtimeConnected(false);
+      if (fallbackPollTimer) window.clearInterval(fallbackPollTimer);
+      if (realtimeSyncTimerRef.current) {
+        window.clearTimeout(realtimeSyncTimerRef.current);
+        realtimeSyncTimerRef.current = null;
+      }
+      if (realtimeChannelRef.current === channel) {
+        realtimeChannelRef.current = null;
+      }
+      void supabase.removeChannel(channel);
+    };
+  }, [
+    user?.id,
+    user?.full_name,
+    user?.role,
+    selectedChannel,
+    isUserAllowedInChannel,
+    fetchMessages,
+    scrollToBottom,
+  ]);
+
   // Limpiar indicadores de escritura automáticamente después de 4s sin actividad
   useEffect(() => {
     const keys = Object.keys(typingUsers);
@@ -602,16 +902,31 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
   }, [typingUsers]);
 
   const emitTyping = (isTyping: boolean) => {
-    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    if (!user?.id) return;
     const now = Date.now();
     if (isTyping && now - lastTypingSentRef.current < 1600) return;
     lastTypingSentRef.current = now;
-    wsRef.current.send(
-      JSON.stringify({
-        type: 'chat:typing',
-        isTyping
-      })
-    );
+
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      wsRef.current.send(
+        JSON.stringify({
+          type: 'chat:typing',
+          isTyping
+        })
+      );
+    }
+
+    if (realtimeChannelRef.current && realtimeConnectedRef.current) {
+      void realtimeChannelRef.current.send({
+        type: 'broadcast',
+        event: 'typing',
+        payload: {
+          userId: user.id,
+          fullName: user.full_name || 'Miembro',
+          isTyping,
+        },
+      });
+    }
   };
 
   const filteredRosterForMention = useMemo(() => {
@@ -1097,6 +1412,7 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
 
   const activeChannelObj = CHANNELS.find((c) => c.key === selectedChannel) || CHANNELS[0];
   const typingNames = Object.values(typingUsers);
+  const isLive = wsConnected || realtimeConnected;
 
   const getChannelIcon = (kind: 'general' | 'prayer' | 'year') => {
     if (kind === 'prayer') return <HeartHandshake className="w-5 h-5" />;
@@ -1212,7 +1528,7 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
                   Chats SBL
                 </h2>
                 <div className="flex items-center gap-1.5 text-[11px] font-bold">
-                  {wsConnected ? (
+                  {isLive ? (
                     <span className="inline-flex items-center gap-1 text-emerald-700 dark:text-emerald-400">
                       <Wifi className="w-3 h-3" />
                       <span>En vivo</span>
@@ -1346,6 +1662,11 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
                     <span>
                       {onlineUsers.length} en línea · {onlineUsers.slice(0, 4).map((u) => u.fullName.split(' ')[0]).join(', ')}
                       {onlineUsers.length > 4 ? ` +${onlineUsers.length - 4}` : ''}
+                    </span>
+                  ) : isLive ? (
+                    <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span>En vivo · {activeChannelObj.subtitle}</span>
                     </span>
                   ) : (
                     <span>{activeChannelObj.subtitle}</span>

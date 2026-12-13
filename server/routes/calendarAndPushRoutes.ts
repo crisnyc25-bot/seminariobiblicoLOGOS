@@ -1,6 +1,6 @@
 import crypto from "crypto";
-import { createRequire } from "module";
 import type { Express } from "express";
+import * as webpushModule from "web-push";
 import type webPushTypes from "web-push";
 import type {
   AuthenticatedRequest,
@@ -14,8 +14,7 @@ import {
   UUID_REGEX,
 } from "../types.ts";
 
-const require = createRequire(import.meta.url);
-const webpush = require("web-push") as typeof webPushTypes;
+const webpush = ((webpushModule as any).default ?? webpushModule) as typeof webPushTypes;
 
 type CalendarCategoryType = "class" | "exam" | "assignment" | "payment" | "special" | "holiday";
 
@@ -292,8 +291,11 @@ export function registerCalendarAndPushRoutes(app: Express, deps: ServerRouteDep
         return { sent: 0, failed: 0, deactivated: 0 };
       }
 
+      const excludedSet = new Set<string>(opts.excludeUserIds || []);
+      if (opts.excludeUserId) excludedSet.add(opts.excludeUserId);
+
       candidates = candidates.filter((sub) => {
-        if (opts.excludeUserId && sub.user_id === opts.excludeUserId) return false;
+        if (excludedSet.has(sub.user_id)) return false;
         if (sub.preferences && sub.preferences[opts.preferenceKey] === false) return false;
         if (opts.targetUserIds && opts.targetUserIds.length > 0) {
           return opts.targetUserIds.includes(sub.user_id);
@@ -323,7 +325,11 @@ export function registerCalendarAndPushRoutes(app: Express, deps: ServerRouteDep
               const isStaffProfile = pRole === "teacher" || pRole === "admin";
               const yr = Number(p?.year_level || 1);
               const grp = p?.current_group_level ? Number(p.current_group_level) : yr;
-              if (!isStaffProfile && yr !== opts.targetYearLevel && grp !== opts.targetYearLevel) {
+              if (opts.preferenceKey === "chat") {
+                if (!isStaffProfile && grp !== opts.targetYearLevel) {
+                  continue;
+                }
+              } else if (!isStaffProfile && yr !== opts.targetYearLevel && grp !== opts.targetYearLevel) {
                 continue;
               }
             }

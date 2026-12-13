@@ -334,6 +334,8 @@ export function registerGeneralAdminRoutes(app: Express, deps: ServerRouteDeps) 
         { id: "academic_validations", label: "Convalidaciones de ramos", table: "academic_validations", column: "id", category: "Académico" },
         { id: "verifiable_certificates", label: "Certificados verificables QR", table: "verifiable_certificates", column: "id", category: "Académico" },
         { id: "audit_logs", label: "Historial de auditoría sensible", table: "audit_logs", column: "id", category: "Seguridad" },
+        { id: "push_subscriptions", label: "Notificaciones Push en celular/PC", table: "push_subscriptions", column: "id", category: "Notificaciones" },
+        { id: "calendar_events", label: "Calendario académico por nivel", table: "calendar_events", column: "id", category: "Académico" },
       ];
 
       const checks = await Promise.all(

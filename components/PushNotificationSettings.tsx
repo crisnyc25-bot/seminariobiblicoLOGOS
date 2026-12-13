@@ -28,7 +28,7 @@ const PREF_LABELS: Array<{ key: keyof PushPreferences; label: string; desc: stri
   { key: 'calendar', label: 'Calendario y Evaluaciones', desc: 'Fechas de pruebas, clases y entregas' },
   { key: 'announcements', label: 'Anuncios y Recordatorios', desc: 'Comunicados oficiales de dirección y tesorería' },
   { key: 'academic', label: 'Notas y Solicitudes', desc: 'Calificaciones publicadas y respuestas de secretaría' },
-  { key: 'chat', label: 'Menciones en el Chat', desc: 'Cuando te citan o responden en Comunidad' },
+  { key: 'chat', label: 'Mensajes del Chat', desc: 'Mensajes nuevos, menciones y respuestas en tus salas' },
 ];
 
 export const PushNotificationSettings: React.FC<PushNotificationSettingsProps> = ({ compact = false }) => {

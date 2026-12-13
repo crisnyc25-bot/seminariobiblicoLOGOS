@@ -6308,9 +6308,16 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
         notifyTargets.set(repliedAuthorId, "reply");
       }
 
+      const pushPreview = initialPollData?.question
+        ? `Encuesta: ${initialPollData.question}`
+        : snippet || (attachmentName ? `Archivo adjunto: ${attachmentName}` : "Nuevo mensaje en el Chat del Seminario.");
+      const pushPromises: Array<Promise<any>> = [];
+
       let emailNotifiedCount = 0;
+      let mentionedOrRepliedIds: string[] = [];
       if (notifyTargets.size > 0 && outboundMessage?.id) {
         const targetIds = Array.from(notifyTargets.keys()).slice(0, 5);
+        mentionedOrRepliedIds = targetIds;
         for (const uid of targetIds) {
           const kind = notifyTargets.get(uid)!;
           notifyUserSessionsWs(uid, {
@@ -6361,16 +6368,40 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
           console.warn("[Chat Notify Email] Error no bloqueante:", emailErr);
         }
 
-        // Enviar notificación Push PWA a dispositivos suscritos de los usuarios mencionados/citados
-        dispatchWebPushNotifications({
-          title: `${senderName} en ${channelLabel}`,
-          body: snippet || "Te mencionó o respondió en el Chat del Seminario.",
-          tab: "community",
-          tag: `sbl-chat-${channelKey}`,
-          preferenceKey: "chat",
-          targetUserIds: targetIds,
-          excludeUserId: req.authUser!.id,
-        }).catch(() => {});
+        // Enviar notificación Push PWA prioritaria a usuarios mencionados o citados
+        pushPromises.push(
+          dispatchWebPushNotifications({
+            title: `${senderName} en ${channelLabel}`,
+            body: pushPreview,
+            tab: "community",
+            tag: `sbl-chat-mention-${channelKey}`,
+            preferenceKey: "chat",
+            targetUserIds: targetIds,
+            excludeUserId: req.authUser!.id,
+          }).catch(() => {})
+        );
+      }
+
+      // Enviar notificación Push PWA al resto de integrantes suscritos de la sala (respetando cohorte)
+      if (outboundMessage?.id) {
+        const channelYearMatch = channelKey.match(/^year_([1-6])$/);
+        const channelTargetYear = channelYearMatch ? Number(channelYearMatch[1]) : null;
+        pushPromises.push(
+          dispatchWebPushNotifications({
+            title: `${senderName} · ${channelLabel}`,
+            body: pushPreview,
+            tab: "community",
+            tag: `sbl-chat-${channelKey}`,
+            preferenceKey: "chat",
+            targetYearLevel: channelTargetYear,
+            excludeUserId: req.authUser!.id,
+            excludeUserIds: mentionedOrRepliedIds,
+          }).catch(() => {})
+        );
+      }
+
+      if (pushPromises.length > 0) {
+        await Promise.allSettled(pushPromises);
       }
 
       return res.status(201).json({
@@ -6438,7 +6469,7 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       });
 
       // Notificación Push PWA en segundo plano para el estudiante destinatario (notas / solicitudes)
-      dispatchWebPushNotifications({
+      await dispatchWebPushNotifications({
         title: subject,
         body: message.slice(0, 180),
         tab: eventType.startsWith("grade") ? "my_grades" : eventType.startsWith("request") ? "requests" : "announcements",
@@ -6547,7 +6578,7 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       }
 
       if (body.sendPush !== false) {
-        dispatchWebPushNotifications({
+        await dispatchWebPushNotifications({
           title: subject,
           body: message.slice(0, 180),
           tab: "announcements",

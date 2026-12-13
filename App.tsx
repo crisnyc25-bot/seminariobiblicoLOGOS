@@ -248,9 +248,19 @@ const App: React.FC = () => {
     let retryDelay = 1500;
     let hasConnectedOnce = false;
     let initialFailures = 0;
-    const MAX_INITIAL_WS_FAILURES = 2;
+    const MAX_INITIAL_WS_FAILURES = 1;
+
+    const isVercelDeployment =
+      typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app');
+    let wsMarkedUnsupported = false;
+    try {
+      wsMarkedUnsupported = sessionStorage.getItem('sbl_ws_unsupported') === '1';
+    } catch {
+      // Ignorar bloqueo de sessionStorage
+    }
 
     const connectBadgeWs = async () => {
+      if (isVercelDeployment || wsMarkedUnsupported) return;
       try {
         const { data } = await supabase.auth.getSession();
         const token = data?.session?.access_token;
@@ -311,7 +321,11 @@ const App: React.FC = () => {
           if (!hasConnectedOnce) {
             initialFailures += 1;
             if (initialFailures >= MAX_INITIAL_WS_FAILURES) {
-              // El entorno (p. ej. Vercel Serverless) no soporta WebSockets persistentes
+              try {
+                sessionStorage.setItem('sbl_ws_unsupported', '1');
+              } catch {
+                // Ignorar bloqueo de sessionStorage
+              }
               return;
             }
           }
@@ -326,7 +340,14 @@ const App: React.FC = () => {
         if (isCancelled) return;
         if (!hasConnectedOnce) {
           initialFailures += 1;
-          if (initialFailures >= MAX_INITIAL_WS_FAILURES) return;
+          if (initialFailures >= MAX_INITIAL_WS_FAILURES) {
+            try {
+              sessionStorage.setItem('sbl_ws_unsupported', '1');
+            } catch {
+              // Ignorar bloqueo de sessionStorage
+            }
+            return;
+          }
         }
         reconnectTimer = window.setTimeout(connectBadgeWs, retryDelay);
         retryDelay = Math.min(20000, Math.round(retryDelay * 1.6));
@@ -335,6 +356,56 @@ const App: React.FC = () => {
 
     connectBadgeWs();
 
+    const isStaffUser = user.role === 'teacher' || user.role === 'admin';
+    const rawYear = Number(user.current_group_level || user.year_level || 1);
+    const safeYear = Math.min(6, Math.max(1, Number.isFinite(rawYear) ? rawYear : 1));
+    const ownYearKey = `year_${safeYear}`;
+
+    const realtimeBadgeChannel = isSupabaseConfigured
+      ? supabase
+          .channel(`sbl-global-unread:${user.id}`)
+          .on(
+            'postgres_changes',
+            { event: 'INSERT', schema: 'public', table: 'community_posts' },
+            (payload) => {
+              if (isCancelled) return;
+              const row = payload.new as any;
+              const id = String(row?.id || '');
+              const channelKey = String(row?.channel_key || '');
+              if (!id || !channelKey) return;
+              if (
+                !isStaffUser &&
+                channelKey !== 'general' &&
+                channelKey !== 'prayer' &&
+                channelKey !== ownYearKey
+              ) {
+                return;
+              }
+              const incomingStub: ChatMessageStub = {
+                id,
+                channel_key: channelKey,
+                author_id: String(row?.author_id || ''),
+                created_at: String(row?.created_at || new Date().toISOString()),
+              };
+              setRecentChatStubs((prev) => {
+                if (prev.some((m) => m.id === incomingStub.id)) return prev;
+                return [incomingStub, ...prev].slice(0, 200);
+              });
+            }
+          )
+          .on(
+            'postgres_changes',
+            { event: 'DELETE', schema: 'public', table: 'community_posts' },
+            (payload) => {
+              if (isCancelled) return;
+              const deletedId = String((payload.old as any)?.id || '');
+              if (!deletedId) return;
+              setRecentChatStubs((prev) => prev.filter((m) => m.id !== deletedId));
+            }
+          )
+          .subscribe()
+      : null;
+
     return () => {
       isCancelled = true;
       if (reconnectTimer) window.clearTimeout(reconnectTimer);
@@ -342,8 +413,11 @@ const App: React.FC = () => {
       if (ws && ws.readyState === WebSocket.OPEN) {
         ws.close();
       }
+      if (realtimeBadgeChannel) {
+        void supabase.removeChannel(realtimeBadgeChannel);
+      }
     };
-  }, [user?.id]);
+  }, [user?.id, user?.role, user?.current_group_level, user?.year_level]);
 
   const { total: unreadChatCount, byChannel: unreadByChannel } = useMemo(
     () => computeUnreadByChannel(user?.id, recentChatStubs),
