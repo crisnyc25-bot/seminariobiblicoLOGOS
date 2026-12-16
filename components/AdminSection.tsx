@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createPortal } from 'react-dom';
-import { UserProfile, ExpenseRecord, HistoricalRecord, AdmissionApplication } from '../types';
+import { UserProfile, ExpenseRecord, HistoricalRecord, AdmissionApplication, TabType } from '../types';
 import { supabase } from '../supabase';
 import { authFetch } from '../services/authFetch';
 import { exportJsonToExcel } from '../services/excelExportService';
@@ -19,8 +19,9 @@ import MaintenanceScreen from './MaintenanceScreen';
 import { PushNotificationSettings, StaffPushBroadcastCard } from './PushNotificationSettings';
 import SqlScriptBox from './SqlScriptBox';
 import AdminAuditLogPanel from './AdminAuditLogPanel';
+import AdminCmsPanel, { AdminSubTabId } from './AdminCmsPanel';
 import { SQL_MIGRATIONS_CATALOG } from '../services/sqlMigrationsCatalog';
-import { useInstitutionalSettings, saveMaintenanceSettings, loadInstitutionalSettings } from '../services/settingsService';
+import { useInstitutionalSettings, useSiteCmsConfig, saveMaintenanceSettings, loadInstitutionalSettings } from '../services/settingsService';
 import { 
   Users, 
   Wallet, 
@@ -97,7 +98,9 @@ const AdminSection: React.FC<AdminSectionProps> = ({
   onPlaylistsUpdated
 }) => {
   const instSettings = useInstitutionalSettings();
-  const [activeSubTab, setActiveSubTab] = useState<'users' | 'admissions' | 'validations' | 'scholarships' | 'rotation' | 'analytics' | 'reports' | 'playlists' | 'finances' | 'history' | 'settings' | 'system' | 'maintenance' | 'audit'>('users');
+  const cms = useSiteCmsConfig();
+  const adminHeaderCopy = cms.portal.sectionHeaders?.[TabType.ADMINISTRATION];
+  const [activeSubTab, setActiveSubTab] = useState<AdminSubTabId>(currentUserRole === 'admin' ? 'cms' : 'users');
   const [searchTerm, setSearchTerm] = useState('');
   const [userFilter, setUserFilter] = useState<'all' | 'student' | 'teacher' | 'admin'>('all');
   const [sortBy, setSortBy] = useState<'name' | 'level' | 'admission_year'>('name');
@@ -169,6 +172,10 @@ const AdminSection: React.FC<AdminSectionProps> = ({
     is_general_admin: false,
     rut: '',
     phone: '',
+    city: '',
+    church_name: '',
+    pastor_reference: '',
+    emergency_contact: '',
     year_level: 4,
     current_module_index: 0,
     // Trayectoria académica y modalidad (Fase 1)
@@ -528,6 +535,10 @@ const AdminSection: React.FC<AdminSectionProps> = ({
       is_general_admin: false,
       rut: '',
       phone: '',
+      city: '',
+      church_name: '',
+      pastor_reference: '',
+      emergency_contact: '',
       year_level: 4,
       current_module_index: 0,
       student_type: 'regular',
@@ -567,6 +578,10 @@ const AdminSection: React.FC<AdminSectionProps> = ({
       is_general_admin: false,
       rut: app.rut || '',
       phone: app.phone || '',
+      city: app.city || '',
+      church_name: app.church_name || '',
+      pastor_reference: app.pastor_reference || '',
+      emergency_contact: '',
       year_level: desiredYear,
       current_module_index: 0,
       student_type: app.student_type === 'auditor' ? 'auditor' : 'regular',
@@ -600,6 +615,10 @@ const AdminSection: React.FC<AdminSectionProps> = ({
       is_general_admin: isTargetGeneralAdmin,
       rut: user.rut || '',
       phone: user.phone || '',
+      city: user.city || '',
+      church_name: user.church_name || '',
+      pastor_reference: user.pastor_reference || '',
+      emergency_contact: user.emergency_contact || '',
       year_level: user.year_level || user.current_group_level || 4,
       current_module_index: user.current_module_index || 0,
       student_type: (user.student_type as any) || 'regular',
@@ -638,6 +657,10 @@ const AdminSection: React.FC<AdminSectionProps> = ({
       role: userForm.role,
       rut: userForm.rut.trim() || null,
       phone: userForm.phone.trim() || null,
+      city: userForm.city.trim() || null,
+      church_name: userForm.church_name.trim() || null,
+      pastor_reference: userForm.pastor_reference.trim() || null,
+      emergency_contact: userForm.emergency_contact.trim() || null,
       year_level: userForm.role === 'student' ? (Number(userForm.current_group_level) || 4) : (Number(userForm.year_level) || 1),
       current_module_index: Number(userForm.current_module_index) || 0
     };
@@ -689,6 +712,10 @@ const AdminSection: React.FC<AdminSectionProps> = ({
       'academic_notes',
       'unlocked_years',
       'unlocked_modules',
+      'city',
+      'church_name',
+      'pastor_reference',
+      'emergency_contact',
     ];
     const candidate: Record<string, any> = { ...rawPayload };
     delete candidate.password;
@@ -1109,14 +1136,14 @@ const AdminSection: React.FC<AdminSectionProps> = ({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1 min-w-0">
             <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-              Gestión y Administración
+              {adminHeaderCopy?.eyebrow || 'Gestión y Autoadministración'}
             </p>
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-2xl sm:text-3xl font-black sbl-section-heading tracking-tight flex items-center gap-3">
                 <span className="w-10 h-10 rounded-2xl bg-cyan-500/12 dark:bg-cyan-400/15 text-sky-700 dark:text-cyan-300 border border-cyan-500/20 flex items-center justify-center shrink-0">
                   <Users className="w-5 h-5" />
                 </span>
-                Panel Administrativo
+                {adminHeaderCopy?.title || 'Panel Administrativo General'}
               </h2>
               {currentUserRole === 'admin' && currentUserIsGeneralAdmin && (
                 <button
@@ -1134,7 +1161,7 @@ const AdminSection: React.FC<AdminSectionProps> = ({
               )}
             </div>
             <p className="text-slate-600 dark:text-slate-300 font-medium text-sm">
-              Control integral de alumnos, trayectorias curriculares, finanzas y registros históricos.
+              {adminHeaderCopy?.subtitle || 'Control integral de textos web, alumnos, trayectorias curriculares, finanzas y sistema.'}
             </p>
           </div>
         </div>
@@ -1142,6 +1169,22 @@ const AdminSection: React.FC<AdminSectionProps> = ({
         {/* Subpestañas: fila completa con ajuste automático en PC (sin desbordes) y scroll suave en móvil */}
         <div className="relative w-full min-w-0">
           <div className="sbl-glass-subtle p-1.5 rounded-2xl flex flex-nowrap md:flex-wrap items-center overflow-x-auto md:overflow-visible scroll-smooth scrollbar-hide w-full gap-1.5 shadow-sm touch-pan-x overscroll-x-contain">
+            {currentUserRole === 'admin' && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  setActiveSubTab('cms');
+                  e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                }}
+                className={`whitespace-nowrap shrink-0 px-4 sm:px-5 py-2.5 rounded-xl text-xs font-black transition-all flex items-center gap-2 sbl-focus-ring cursor-pointer ${
+                  activeSubTab === 'cms'
+                    ? 'bg-[#0a3352] text-white dark:bg-[#fad02c] dark:text-[#041423] shadow-md'
+                    : 'text-slate-700 dark:text-slate-200 hover:bg-cyan-500/10'
+                }`}
+              >
+                <Sparkles className="w-4 h-4 shrink-0" /> AUTOADMINISTRACIÓN WEB
+              </button>
+            )}
             <button 
               type="button"
               onClick={(e) => {
@@ -1395,6 +1438,17 @@ const AdminSection: React.FC<AdminSectionProps> = ({
             <X className="w-4 h-4" />
           </button>
         </div>
+      )}
+
+      {/* SECCIÓN AUTOADMINISTRABLE CMS */}
+      {activeSubTab === 'cms' && currentUserRole === 'admin' && (
+        <AdminCmsPanel
+          onQuickNavigateSubTab={(tab) => setActiveSubTab(tab)}
+          totalUsersCount={allUsers.length}
+          currentUserRole={currentUserRole}
+          currentUserIsGeneralAdmin={currentUserIsGeneralAdmin}
+          onNotify={(msg) => setMessage(msg)}
+        />
       )}
 
       {/* SECCIÓN DE ALUMNOS */}
@@ -2439,6 +2493,50 @@ const AdminSection: React.FC<AdminSectionProps> = ({
                       onChange={(e) => setUserForm({...userForm, phone: e.target.value})}
                       placeholder="Ej: +56 9 1234 5678"
                       className="w-full px-4 py-3 sbl-input-glass rounded-xl outline-none transition-all font-bold text-sm sbl-focus-ring sbl-tabular"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase ml-1 tracking-wider">Ciudad / Comuna</label>
+                    <input 
+                      type="text" 
+                      value={userForm.city}
+                      onChange={(e) => setUserForm({...userForm, city: e.target.value})}
+                      placeholder="Ej: Temuco, Santiago"
+                      className="w-full px-4 py-3 sbl-input-glass rounded-xl outline-none transition-all font-bold text-sm sbl-focus-ring"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase ml-1 tracking-wider">Iglesia</label>
+                    <input 
+                      type="text" 
+                      value={userForm.church_name}
+                      onChange={(e) => setUserForm({...userForm, church_name: e.target.value})}
+                      placeholder="Nombre de la congregación"
+                      className="w-full px-4 py-3 sbl-input-glass rounded-xl outline-none transition-all font-bold text-sm sbl-focus-ring"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase ml-1 tracking-wider">Pastor o Referencia</label>
+                    <input 
+                      type="text" 
+                      value={userForm.pastor_reference}
+                      onChange={(e) => setUserForm({...userForm, pastor_reference: e.target.value})}
+                      placeholder="Nombre del pastor o referente"
+                      className="w-full px-4 py-3 sbl-input-glass rounded-xl outline-none transition-all font-bold text-sm sbl-focus-ring"
+                    />
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="text-[11px] font-black text-slate-600 dark:text-slate-300 uppercase ml-1 tracking-wider">Contacto de Emergencia</label>
+                    <input 
+                      type="text" 
+                      value={userForm.emergency_contact}
+                      onChange={(e) => setUserForm({...userForm, emergency_contact: e.target.value})}
+                      placeholder="Nombre y teléfono de emergencia"
+                      className="w-full px-4 py-3 sbl-input-glass rounded-xl outline-none transition-all font-bold text-sm sbl-focus-ring"
                     />
                   </div>
                 </div>

@@ -4,8 +4,10 @@ import {
   Announcement,
   CalendarEvent,
   CalendarEventCategory,
+  TabType,
 } from '../types';
 import { MODULES_BY_YEAR } from '../constants';
+import { useSiteCmsConfig } from '../services/settingsService';
 import {
   CALENDAR_CATEGORY_META,
   addToMobileCalendar,
@@ -171,6 +173,8 @@ const CalendarSection: React.FC<CalendarSectionProps> = ({
   studentYearLevel,
   onRefresh,
 }) => {
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.CALENDAR];
   const [currentDate, setCurrentDate] = useState(new Date());
   const [viewMode, setViewMode] = useState<'month' | 'agenda'>('month');
   const [yearFilter, setYearFilter] = useState<'all' | 'my_level' | 'general' | number>(() =>
@@ -472,13 +476,13 @@ const CalendarSection: React.FC<CalendarSectionProps> = ({
       <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-            Agenda Real por Nivel
+            {sectionHdr?.eyebrow || 'Agenda Real por Nivel'}
           </p>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-            Calendario Académico
+            {sectionHdr?.title || 'Calendario Académico'}
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
-            Clases, evaluaciones, entregas y fechas clave filtradas por año curricular (1°–6°).
+            {sectionHdr?.subtitle || 'Clases, evaluaciones, entregas y fechas clave filtradas por año curricular (1°–6°).'}
           </p>
         </div>
 

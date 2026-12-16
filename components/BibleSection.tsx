@@ -26,13 +26,21 @@ import {
 } from 'lucide-react';
 import AccessibilityControls from './AccessibilityControls';
 import { authFetch } from '../services/authFetch';
+import {
+  parseApiJsonResponse,
+  shouldUseDirectSupabaseFallback,
+  formatApiFailureMessage,
+  insertMessageDirectSupabase,
+} from '../services/communityClientFallback';
 import { ALL_MODULES_FLAT } from '../constants';
 import {
   BibleReadingProgressItem,
   BibleStudyNoteRecord,
   HighlightToneType,
   UserProfile,
+  TabType,
 } from '../types';
+import { useSiteCmsConfig } from '../services/settingsService';
 import {
   getReadingPlanForModule,
   MODULE_READING_PLANS,
@@ -310,6 +318,8 @@ const BibleSection: React.FC<BibleSectionProps> = ({
   initialChapterId,
   onClearInitialChapter,
 }) => {
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.BIBLE];
   const isStaff = user?.role === 'teacher' || user?.role === 'admin';
   const studentYear = Math.min(6, Math.max(1, Number(user?.current_group_level || user?.year_level || 1)));
 
@@ -1024,19 +1034,40 @@ const BibleSection: React.FC<BibleSectionProps> = ({
         .join('')
         .trim();
 
-      const res = await authFetch('/api/community/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          channel_key: shareChannel,
-          category: shareChannel === 'prayer' ? 'prayer' : 'reflection',
-          module_name: noteModuleDraft || currentModuleName || '',
-          content: messageBody,
-        }),
-      });
-      if (!res.ok) {
-        const err = await res.json().catch(() => ({}));
-        throw new Error(err.error || 'No se pudo compartir en el chat.');
+      const sharePayload = {
+        channel_key: shareChannel,
+        category: shareChannel === 'prayer' ? 'prayer' : 'reflection',
+        module_name: noteModuleDraft || currentModuleName || '',
+        content: messageBody,
+      };
+      let res: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        res = await authFetch('/api/community/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(sharePayload),
+        });
+        parsed = await parseApiJsonResponse(res);
+      } catch {
+        res = null;
+      }
+
+      if (res && res.ok && parsed.isJson && parsed.data?.success) {
+        // Publicado vía servidor
+      } else if (
+        user &&
+        shouldUseDirectSupabaseFallback(res, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        await insertMessageDirectSupabase(user, sharePayload);
+      } else {
+        throw new Error(
+          formatApiFailureMessage(res, parsed.data, 'No se pudo compartir en el chat.')
+        );
       }
       setShowShareModal(false);
       setShareComment('');
@@ -1153,13 +1184,13 @@ const BibleSection: React.FC<BibleSectionProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
         <div className="space-y-1">
           <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-            Cuaderno Exegético en la Nube
+            {sectionHdr?.eyebrow || 'Cuaderno Exegético en la Nube'}
           </p>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-            Biblia Online de Estudio
+            {sectionHdr?.title || 'Biblia Online de Estudio'}
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
-            Lectura paralela, apuntes exegéticos por módulo en la nube y plan de lectura guiado.
+            {sectionHdr?.subtitle || 'Lectura paralela, apuntes exegéticos por módulo en la nube y plan de lectura guiado.'}
           </p>
         </div>
 

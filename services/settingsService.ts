@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
-import { InstitutionalSettings } from '../types';
+import { InstitutionalSettings, SiteCmsConfig } from '../types';
 import { ACADEMIC_YEAR } from '../config/academic';
 import { authFetch } from './authFetch';
+import { DEFAULT_SITE_CMS_CONFIG, mergeSiteCmsConfig } from './cmsDefaults';
 
 export const BILLING_END_MONTH_OPTIONS: ReadonlyArray<{
   month: number;
@@ -52,6 +53,7 @@ export const DEFAULT_INSTITUTIONAL_SETTINGS: InstitutionalSettings = {
     'Estamos realizando mejoras en nuestra plataforma para seguir sirviéndote con excelencia académica y espiritual.',
   maintenance_verse:
     '«Todo lo que hagáis, hacedlo de corazón, como para el Señor» — Colosenses 3:23',
+  site_cms_config: DEFAULT_SITE_CMS_CONFIG,
 };
 
 const STORAGE_KEY = 'sbl_institutional_settings_cache_v1';
@@ -93,6 +95,7 @@ function normalizeInstitutionalSettings(raw: Partial<InstitutionalSettings> | nu
       typeof raw?.billing_months_label === 'string' && raw.billing_months_label.trim()
         ? raw.billing_months_label.trim()
         : formatBillingMonthsLabel(billingEndMonth),
+    site_cms_config: mergeSiteCmsConfig(raw?.site_cms_config),
   };
 }
 
@@ -277,3 +280,85 @@ export function useInstitutionalSettings(): InstitutionalSettings {
 
   return settings;
 }
+
+export function useSiteCmsConfig(): SiteCmsConfig {
+  const settings = useInstitutionalSettings();
+  return settings.site_cms_config || DEFAULT_SITE_CMS_CONFIG;
+}
+
+export async function saveCmsConfig(cmsConfig: SiteCmsConfig): Promise<{
+  ok: boolean;
+  cmsConfig?: SiteCmsConfig;
+  persistedInDb?: boolean;
+  migrationPending?: boolean;
+  error?: string;
+}> {
+  try {
+    const response = await authFetch('/api/admin/cms-config', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ site_cms_config: cmsConfig }),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.success) {
+      return {
+        ok: false,
+        error: data?.error || 'No se pudieron guardar los textos y configuraciones de la aplicación.',
+      };
+    }
+
+    const mergedCms = mergeSiteCmsConfig(data.site_cms_config || cmsConfig);
+    const mergedSettings = normalizeInstitutionalSettings({
+      ...currentSettings,
+      ...(data.settings || {}),
+      site_cms_config: mergedCms,
+    });
+    lastMigrationPending = Boolean(data.migrationPending);
+    loadedFromServer = true;
+    notifyListeners(mergedSettings);
+    return {
+      ok: true,
+      cmsConfig: mergedCms,
+      persistedInDb: Boolean(data.persistedInDb),
+      migrationPending: Boolean(data.migrationPending),
+    };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Error de conexión al guardar la configuración editorial.',
+    };
+  }
+}
+
+export async function resetCmsConfig(): Promise<{
+  ok: boolean;
+  cmsConfig?: SiteCmsConfig;
+  error?: string;
+}> {
+  try {
+    const response = await authFetch('/api/admin/cms-config/reset', {
+      method: 'POST',
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok || !data?.success) {
+      return {
+        ok: false,
+        error: data?.error || 'No se pudo restaurar la configuración original.',
+      };
+    }
+    const mergedCms = mergeSiteCmsConfig(data.site_cms_config || DEFAULT_SITE_CMS_CONFIG);
+    const mergedSettings = normalizeInstitutionalSettings({
+      ...currentSettings,
+      site_cms_config: mergedCms,
+    });
+    loadedFromServer = true;
+    notifyListeners(mergedSettings);
+    return { ok: true, cmsConfig: mergedCms };
+  } catch (err: any) {
+    return {
+      ok: false,
+      error: err?.message || 'Error de conexión al restaurar textos originales.',
+    };
+  }
+}
+

@@ -3,7 +3,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { UserProfile, Grade, PaymentRecord, Announcement, TabType, StudentModuleProgress, CourseValidationRecord } from '../types';
 import { logUserActivity } from '../services/activityService';
 import { CURRICULUM } from '../constants';
-import { useInstitutionalSettings, formatClp } from '../services/settingsService';
+import { useInstitutionalSettings, useSiteCmsConfig, formatClp } from '../services/settingsService';
 import {
   AGREEMENT_TYPE_META,
   computeEffectiveFeeCLP,
@@ -60,6 +60,8 @@ interface HojaDeVidaProps {
 const HojaDeVida: React.FC<HojaDeVidaProps> = ({ student, grades, payments, attendanceCount, announcements, setActiveTab, onJustifyAbsence, progress }) => {
   const { isEditorial } = useVisualIdentity();
   const instSettings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.MY_GRADES];
   const activeCycle = instSettings.academic_year || 2026;
   const [selectedYear, setSelectedYear] = useState<number>(activeCycle);
   const [enrolledModule, setEnrolledModule] = useState<(StudentModuleProgress & { module?: { name?: string; nominal_year?: number } }) | null>(null);
@@ -193,7 +195,7 @@ const HojaDeVida: React.FC<HojaDeVidaProps> = ({ student, grades, payments, atte
               : 'text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300'
           }
         >
-          Ficha del Estudiante
+          {sectionHdr?.eyebrow || 'Ficha del Estudiante'}
         </p>
         <h2
           className={`text-2xl sm:text-3xl lg:text-4xl tracking-tight ${
@@ -202,14 +204,14 @@ const HojaDeVida: React.FC<HojaDeVidaProps> = ({ student, grades, payments, atte
               : 'font-black sbl-section-heading'
           }`}
         >
-          Perfil y Notas · Hoja de Vida
+          {sectionHdr?.title || 'Perfil y Notas · Hoja de Vida'}
         </h2>
         <p
           className={`text-sm sm:text-base font-medium ${
             isEditorial ? 'text-[#303438]' : 'text-slate-600 dark:text-slate-300'
           }`}
         >
-          Expediente individual con carnet estudiantil, métricas, notas e historial financiero.
+          {sectionHdr?.subtitle || 'Expediente individual con carnet estudiantil, métricas, notas e historial financiero.'}
         </p>
       </div>
 

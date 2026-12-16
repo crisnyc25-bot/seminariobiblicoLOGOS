@@ -1,10 +1,11 @@
 import React, { useMemo, useState, useEffect } from 'react';
-import { Grade, CourseValidationRecord } from '../types';
+import { Grade, CourseValidationRecord, TabType } from '../types';
 import { CURRICULUM } from '../constants';
 import { Check, X, Lock, Trophy, Award, GraduationCap } from 'lucide-react';
 import { getDeduplicatedGrades, doesSubjectMatchModule } from '../services/gradeService';
 import { authFetch } from '../services/authFetch';
 import { useVisualIdentity } from '../contexts/VisualIdentityContext';
+import { useSiteCmsConfig } from '../services/settingsService';
 import AnnualRotationSchedule from './AnnualRotationSchedule';
 
 interface AcademicProgressProps {
@@ -14,6 +15,8 @@ interface AcademicProgressProps {
 
 const AcademicProgress: React.FC<AcademicProgressProps> = ({ grades, studentYear = null }) => {
   const { isEditorial } = useVisualIdentity();
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.ACADEMIC_PROGRESS];
   const deduplicatedGrades = useMemo(() => getDeduplicatedGrades(grades), [grades]);
   const [validations, setValidations] = useState<CourseValidationRecord[]>([]);
 
@@ -208,7 +211,7 @@ const AcademicProgress: React.FC<AcademicProgressProps> = ({ grades, studentYear
                   : 'text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300'
               }
             >
-              Malla Curricular
+              {sectionHdr?.eyebrow || 'Malla Curricular'}
             </p>
             <h2
               className={`text-2xl sm:text-3xl tracking-tight ${
@@ -217,14 +220,14 @@ const AcademicProgress: React.FC<AcademicProgressProps> = ({ grades, studentYear
                   : 'font-black sbl-section-heading'
               }`}
             >
-              Avance Curricular
+              {sectionHdr?.title || 'Avance Curricular'}
             </h2>
             <p
               className={`text-xs sm:text-sm max-w-md ${
                 isEditorial ? 'text-[#303438]' : 'text-slate-600 dark:text-slate-300'
               }`}
             >
-              Progreso integral a través de los 6 años del programa formativo del Seminario Bíblico Logos.
+              {sectionHdr?.subtitle || 'Progreso integral a través de los 6 años del programa formativo del Seminario Bíblico Logos.'}
             </p>
             {validations.length > 0 && (
               <p

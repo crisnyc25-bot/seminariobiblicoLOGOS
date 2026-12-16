@@ -1,5 +1,6 @@
 import React from 'react';
 import { useVisualIdentity } from '../contexts/VisualIdentityContext';
+import { useSiteCmsConfig } from '../services/settingsService';
 
 export const SBL_CREST_LOGO_PATH = '/assets/aistudio/Logo_icono_2_89414cb9.png';
 export const SBL_TRIPLE_LOGO_PATH = '/assets/aistudio/Logo_icono_8161888f.png';
@@ -114,6 +115,37 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
   className = '',
 }) => {
   const { isEditorial } = useVisualIdentity();
+  const cms = useSiteCmsConfig();
+  const brand = cms.brand;
+  const fullName = brand.institutionName || 'Seminario Bíblico Logos';
+  const sloganText = brand.slogan || 'La Palabra a las personas, las personas al mundo';
+  const foundedYear = brand.foundedYearLabel || '2020';
+  const badgeLabel = brand.headerBadgeLabel || 'Misión SBL';
+  const campusLabel = brand.heroCampusLabel || 'Comunidad SBL';
+  const campusSubLabel = brand.heroCampusSubLabel || 'Campus Virtual';
+  const splitMatch = fullName.match(/^(.*)\s+(Logos)$/i);
+  const renderStyledTitle = () =>
+    splitMatch ? (
+      <>
+        {splitMatch[1]}{' '}
+        <span className="bg-gradient-to-r from-[#fad02c] via-amber-200 to-cyan-300 bg-clip-text text-transparent">
+          {splitMatch[2]}
+        </span>
+      </>
+    ) : (
+      fullName
+    );
+  const renderModalStyledTitle = () =>
+    splitMatch ? (
+      <>
+        {splitMatch[1]}{' '}
+        <span className="bg-gradient-to-r from-[#fad02c] to-cyan-300 bg-clip-text text-transparent">
+          {splitMatch[2]}
+        </span>
+      </>
+    ) : (
+      fullName
+    );
 
   if (isEditorial) {
     if (variant === 'hero') {
@@ -123,16 +155,16 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
             <div className="inline-flex items-center gap-2.5 px-3 py-1.5 rounded-lg bg-[#182B3A]/92 border border-[#A98B51]/50">
               <img
                 src={SBL_CREST_LOGO_PATH}
-                alt="Escudo Oficial Seminario Bíblico Logos"
+                alt={`Escudo Oficial ${fullName}`}
                 className="h-7 sm:h-8 w-auto object-contain shrink-0 select-none"
                 loading="eager"
               />
               <div>
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A98B51] leading-tight">
-                  Archivo SBL
+                  {campusLabel}
                 </p>
                 <p className="text-[11px] font-medium text-[#F5F1E8] leading-tight">
-                  Campus Virtual
+                  {campusSubLabel}
                 </p>
               </div>
             </div>
@@ -144,10 +176,10 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="space-y-1 min-w-0">
                 <p className="sbl-editorial-serif text-sm sm:text-base font-bold text-[#F5F1E8] tracking-tight">
-                  Seminario Bíblico Logos
+                  {fullName}
                 </p>
                 <p className="sbl-editorial-serif italic text-xs sm:text-[13px] text-[#DEC798] leading-snug">
-                  “La Palabra a las personas, las personas al mundo”
+                  “{sloganText}”
                 </p>
               </div>
               <div className="flex items-center gap-2.5 shrink-0 pt-1.5 sm:pt-0 border-t sm:border-t-0 sm:border-l border-[#A98B51]/35 sm:pl-3.5">
@@ -171,7 +203,7 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
             <div className="flex items-center gap-4">
               <img
                 src={SBL_CREST_LOGO_PATH}
-                alt="Escudo Seminario Bíblico Logos"
+                alt={`Escudo ${fullName}`}
                 className="h-16 sm:h-20 w-auto object-contain shrink-0 select-none"
                 loading="eager"
               />
@@ -185,17 +217,17 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
                 />
                 <div>
                   <p className="text-[10px] font-bold text-[#A98B51] tracking-[0.2em] uppercase">
-                    {subtitle || 'Portal Académico'}
+                    {subtitle || brand.loginModalSubtitle || 'Portal Académico'}
                   </p>
                   <h2 className="sbl-editorial-serif text-xl sm:text-2xl font-bold text-[#F5F1E8] tracking-tight leading-tight mt-0.5">
-                    Seminario Bíblico Logos
+                    {fullName}
                   </h2>
                 </div>
               </div>
             </div>
 
             <p className="sbl-editorial-serif text-xs sm:text-sm text-[#DEC798] italic leading-snug pt-3.5 border-t border-[#A98B51]/35">
-              “La Palabra a las personas, las personas al mundo”
+              “{sloganText}”
             </p>
           </div>
         </div>
@@ -212,16 +244,16 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
               <div className="flex items-center gap-3 min-w-0">
                 <img
                   src={SBL_CREST_LOGO_PATH}
-                  alt="Escudo Seminario Bíblico Logos"
+                  alt={`Escudo ${fullName}`}
                   className="h-11 w-auto object-contain select-none shrink-0"
                   loading="eager"
                 />
                 <div className="min-w-0">
                   <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A98B51] leading-tight">
-                    {subtitle || 'Portal Académico · 2020'}
+                    {subtitle || brand.headerTopSubtitle || `Portal Académico · ${foundedYear}`}
                   </p>
                   <h1 className="sbl-editorial-serif text-[18px] font-bold text-[#F5F1E8] tracking-tight leading-snug mt-0.5">
-                    Seminario Bíblico Logos
+                    {fullName}
                   </h1>
                 </div>
               </div>
@@ -234,7 +266,7 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
             </div>
 
             <p className="sbl-editorial-serif italic text-[13px] text-[#DEC798] leading-snug pt-2 border-t border-[#A98B51]/25">
-              “La Palabra a las personas, las personas al mundo”
+              “{sloganText}”
             </p>
           </div>
 
@@ -243,20 +275,20 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
             <div className="flex items-center gap-5 min-w-0">
               <img
                 src={SBL_CREST_LOGO_PATH}
-                alt="Escudo Seminario Bíblico Logos"
+                alt={`Escudo ${fullName}`}
                 className="h-16 lg:h-[70px] w-auto object-contain select-none shrink-0"
                 loading="eager"
               />
 
               <div className="min-w-0 space-y-1">
                 <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-[#A98B51]">
-                  {subtitle || 'Fundado en 2020 · Formación Bíblica Online'}
+                  {subtitle || brand.headerTopSubtitle || `Fundado en ${foundedYear} · Formación Bíblica Online`}
                 </p>
                 <h1 className="sbl-editorial-serif text-2xl lg:text-3xl font-bold text-[#F5F1E8] tracking-tight leading-tight">
-                  Seminario Bíblico Logos
+                  {fullName}
                 </h1>
                 <p className="sbl-editorial-serif italic text-sm lg:text-[15px] text-[#DEC798] leading-snug">
-                  “La Palabra a las personas, las personas al mundo”
+                  “{sloganText}”
                 </p>
               </div>
             </div>
@@ -270,10 +302,10 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
               />
               <div className="hidden lg:block border-l border-[#A98B51]/35 pl-5 text-left">
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#A98B51]">
-                  Edición Académica
+                  {badgeLabel}
                 </p>
                 <p className="font-mono text-xs font-bold text-[#F5F1E8] whitespace-nowrap sbl-tabular mt-0.5">
-                  2020 — {currentYear}
+                  {foundedYear} — {currentYear}
                 </p>
               </div>
             </div>
@@ -318,10 +350,10 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
             />
             <div className="min-w-0">
               <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-[#fad02c] leading-tight">
-                Comunidad SBL
+                {campusLabel}
               </p>
               <p className="text-[11px] font-semibold text-sky-100/90 truncate leading-tight">
-                Campus Virtual
+                {campusSubLabel}
               </p>
             </div>
           </div>
@@ -335,13 +367,10 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="space-y-1 min-w-0">
               <p className="text-xs sm:text-sm font-extrabold text-white tracking-tight">
-                Seminario Bíblico{' '}
-                <span className="bg-gradient-to-r from-[#fad02c] via-amber-200 to-cyan-300 bg-clip-text text-transparent">
-                  Logos
-                </span>
+                {renderStyledTitle()}
               </p>
               <p className="font-serif italic text-xs sm:text-[13px] font-medium text-[#fad02c] leading-snug">
-                “La Palabra a las personas, las personas al mundo”
+                “{sloganText}”
               </p>
             </div>
 
@@ -382,7 +411,7 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
           <div className="flex items-center gap-3.5 sm:gap-4">
             <img
               src={SBL_CREST_LOGO_PATH}
-              alt="Escudo Seminario Bíblico Logos"
+              alt={`Escudo ${fullName}`}
               className="h-16 sm:h-20 w-auto object-contain shrink-0 drop-shadow-[0_6px_18px_rgba(56,189,248,0.35)] select-none"
               loading="eager"
             />
@@ -396,20 +425,17 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
               />
               <div>
                 <p className="text-[10px] sm:text-[11px] font-bold text-[#fad02c] tracking-[0.2em] uppercase">
-                  {subtitle || 'Portal Académico'}
+                  {subtitle || brand.loginModalSubtitle || 'Portal Académico'}
                 </p>
                 <h2 className="text-lg sm:text-xl font-extrabold text-white tracking-tight leading-tight mt-0.5">
-                  Seminario Bíblico{' '}
-                  <span className="bg-gradient-to-r from-[#fad02c] to-cyan-300 bg-clip-text text-transparent">
-                    Logos
-                  </span>
+                  {renderModalStyledTitle()}
                 </h2>
               </div>
             </div>
           </div>
 
           <p className="font-serif text-xs sm:text-sm text-[#fad02c] italic leading-snug pt-3 border-t border-white/12">
-            “La Palabra a las personas, las personas al mundo”
+            “{sloganText}”
           </p>
         </div>
       </div>
@@ -469,13 +495,10 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
 
               <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-cyan-300/95 leading-tight">
-                  {subtitle || 'Portal Académico · 2020'}
+                  {subtitle || brand.headerTopSubtitle || `Portal Académico · ${foundedYear}`}
                 </p>
                 <h1 className="text-[17px] sm:text-xl font-extrabold text-white tracking-tight leading-snug mt-0.5">
-                  Seminario Bíblico{' '}
-                  <span className="bg-gradient-to-r from-[#fad02c] via-amber-200 to-cyan-300 bg-clip-text text-transparent">
-                    Logos
-                  </span>
+                  {renderStyledTitle()}
                 </h1>
               </div>
             </div>
@@ -489,7 +512,7 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
           </div>
 
           <p className="font-serif italic text-[13px] text-[#fad02c] leading-snug pt-1.5 border-t border-white/10">
-            “La Palabra a las personas, las personas al mundo”
+            “{sloganText}”
           </p>
         </div>
 
@@ -504,7 +527,7 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
               />
               <img
                 src={SBL_CREST_LOGO_PATH}
-                alt="Escudo Seminario Bíblico Logos"
+                alt={`Escudo ${fullName}`}
                 className="relative h-16 lg:h-[74px] w-auto object-contain drop-shadow-[0_6px_18px_rgba(0,0,0,0.5)] select-none"
                 loading="eager"
               />
@@ -512,16 +535,13 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
 
             <div className="min-w-0 space-y-1">
               <p className="text-[11px] font-bold uppercase tracking-[0.2em] text-cyan-300/95">
-                {subtitle || 'Fundado en 2020 · Formación Bíblica Online'}
+                {subtitle || brand.headerTopSubtitle || `Fundado en ${foundedYear} · Formación Bíblica Online`}
               </p>
               <h1 className="text-2xl lg:text-3xl font-extrabold text-white tracking-tight leading-tight">
-                Seminario Bíblico{' '}
-                <span className="bg-gradient-to-r from-[#fad02c] via-amber-200 to-cyan-300 bg-clip-text text-transparent">
-                  Logos
-                </span>
+                {renderStyledTitle()}
               </h1>
               <p className="font-serif italic text-sm lg:text-[15px] text-[#fad02c] leading-snug">
-                “La Palabra a las personas, las personas al mundo”
+                “{sloganText}”
               </p>
             </div>
           </div>
@@ -536,10 +556,10 @@ const InstitutionalBanner: React.FC<InstitutionalBannerProps> = ({
             />
             <div className="hidden lg:block border-l border-white/15 pl-4 text-left">
               <p className="text-[10px] font-extrabold uppercase tracking-[0.18em] text-sky-200/80">
-                Misión SBL
+                {badgeLabel}
               </p>
               <p className="text-xs font-bold text-white whitespace-nowrap sbl-tabular">
-                2020 — {currentYear}
+                {foundedYear} — {currentYear}
               </p>
             </div>
           </div>

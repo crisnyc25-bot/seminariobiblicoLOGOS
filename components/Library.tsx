@@ -19,6 +19,8 @@ import {
 } from 'lucide-react';
 import { logUserActivity } from '../services/activityService';
 import { authFetch } from '../services/authFetch';
+import { TabType } from '../types';
+import { useSiteCmsConfig } from '../services/settingsService';
 
 interface DriveFile {
   id: string;
@@ -41,6 +43,8 @@ interface LibraryProps {
 }
 
 const Library: React.FC<LibraryProps> = ({ onOpenPdf, user }) => {
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.LIBRARY];
   const userRole = user?.role;
   const isStaff = userRole === 'teacher' || userRole === 'admin';
   const [files, setFiles] = useState<DriveFile[]>([]);
@@ -259,13 +263,13 @@ const Library: React.FC<LibraryProps> = ({ onOpenPdf, user }) => {
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
             <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-              Repositorio Documental
+              {sectionHdr?.eyebrow || 'Repositorio Documental'}
             </p>
             <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-              Biblioteca Digital
+              {sectionHdr?.title || 'Biblioteca Digital'}
             </h2>
             <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
-              Material bibliográfico, módulos de estudio y documentos académicos clasificados.
+              {sectionHdr?.subtitle || 'Material bibliográfico, módulos de estudio y documentos académicos clasificados.'}
             </p>
           </div>
           

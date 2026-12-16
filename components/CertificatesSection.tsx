@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import QRCode from 'qrcode';
 import { supabase } from '../supabase';
-import { Grade, PaymentRecord, UserProfile } from '../types';
-import { useInstitutionalSettings } from '../services/settingsService';
+import { Grade, PaymentRecord, UserProfile, TabType } from '../types';
+import { useInstitutionalSettings, useSiteCmsConfig } from '../services/settingsService';
 import { 
   Award, 
   GraduationCap, 
@@ -56,6 +56,8 @@ interface DBStatusCert {
 
 const CertificatesSection: React.FC<CertificatesSectionProps> = ({ user, allUsers = [] }) => {
   const instSettings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.CERTIFICATES];
   const activeCycle = instSettings.academic_year || 2026;
   const activeCycleStr = String(activeCycle);
   const isTeacherOrAdmin = user.role === 'teacher' || user.role === 'admin';
@@ -816,13 +818,13 @@ const CertificatesSection: React.FC<CertificatesSectionProps> = ({ user, allUser
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-            Secretaría y Registro Digital
+            {sectionHdr?.eyebrow || 'Secretaría y Registro Digital'}
           </p>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-            Certificados Verificables
+            {sectionHdr?.title || 'Certificados Verificables'}
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
-            Emisión oficial con código QR y verificación pública en tiempo real.
+            {sectionHdr?.subtitle || 'Emisión oficial con código QR y verificación pública en tiempo real.'}
           </p>
         </div>
 

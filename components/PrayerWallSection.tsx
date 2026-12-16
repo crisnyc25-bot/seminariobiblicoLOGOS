@@ -1,7 +1,8 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { UserProfile, PrayerRequestItem, PrayerCategory } from '../types';
+import { UserProfile, PrayerRequestItem, PrayerCategory, TabType } from '../types';
 import { authFetch } from '../services/authFetch';
+import { useSiteCmsConfig } from '../services/settingsService';
 import {
   HeartHandshake,
   Plus,
@@ -62,6 +63,8 @@ function formatPrayerDate(iso: string): string {
 }
 
 const PrayerWallSection: React.FC<PrayerWallSectionProps> = ({ user }) => {
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.PRAYER_WALL];
   const [prayers, setPrayers] = useState<PrayerRequestItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -256,13 +259,14 @@ const PrayerWallSection: React.FC<PrayerWallSectionProps> = ({ user }) => {
           <div className="space-y-2 max-w-2xl">
             <div className="inline-flex items-center gap-2 text-[11px] font-black uppercase tracking-[0.2em] text-[#fad02c]">
               <HeartHandshake className="w-4 h-4" />
-              <span>Comunión e Intercesión SBL</span>
+              <span>{sectionHdr?.eyebrow || 'Comunión e Intercesión SBL'}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black tracking-tight">
-              Muro Vivo de Oración
+              {sectionHdr?.title || 'Muro Vivo de Oración'}
             </h2>
             <p className="text-xs sm:text-sm text-sky-100/90 font-medium leading-relaxed">
-              Un espacio sereno, separado del flujo rápido del chat, para compartir cargas, elevar intercesión por nuestros hermanos y celebrar juntos las oraciones respondidas.
+              {sectionHdr?.subtitle ||
+                'Un espacio sereno, separado del flujo rápido del chat, para compartir cargas, elevar intercesión por nuestros hermanos y celebrar juntos las oraciones respondidas.'}
             </p>
           </div>
 

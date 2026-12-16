@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react';
-import { Announcement, UserProfile } from '../types';
+import { Announcement, UserProfile, TabType } from '../types';
+import { useSiteCmsConfig } from '../services/settingsService';
 import {
   BellOff,
   AlertTriangle,
@@ -35,6 +36,8 @@ const AnnouncementsSection: React.FC<AnnouncementsSectionProps> = ({
   allUsers = [],
   onDelete
 }) => {
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.ANNOUNCEMENTS];
   const [searchTerm, setSearchTerm] = useState('');
   const [typeFilter, setTypeFilter] = useState<AnnouncementFilter>('all');
   const [showPushPanel, setShowPushPanel] = useState(false);
@@ -127,13 +130,15 @@ const AnnouncementsSection: React.FC<AnnouncementsSectionProps> = ({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-            {isTeacher ? 'Centro de Comunicaciones' : 'Comunicaciones Oficiales'}
+            {isTeacher ? 'Centro de Comunicaciones' : (sectionHdr?.eyebrow || 'Comunicaciones Oficiales')}
           </p>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-            {isTeacher ? 'Gestión de Comunicados' : 'Tablón de Anuncios'}
+            {isTeacher ? 'Gestión de Comunicados' : (sectionHdr?.title || 'Tablón de Anuncios')}
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
-            {isTeacher ? 'Historial de circulares emitidas y notificaciones a estudiantes.' : 'Avisos pastorales, académicos y comunicados directos de la facultad.'}
+            {isTeacher
+              ? 'Historial de circulares emitidas y notificaciones a estudiantes.'
+              : (sectionHdr?.subtitle || 'Avisos pastorales, académicos y comunicados directos de la facultad.')}
           </p>
         </div>
 

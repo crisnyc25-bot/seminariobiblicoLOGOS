@@ -34,6 +34,7 @@ export interface InstitutionalSettingsServer {
   maintenance_message: string;
   maintenance_verse: string;
   annual_rotation_schedule?: any | null;
+  site_cms_config?: any | null;
   updated_at?: string;
 }
 
@@ -117,6 +118,7 @@ export interface ServerRouteDeps {
   sanitizeAnnualRotationScheduleServer: (raw: any, academicYear: number) => any;
   getDefaultRotationScheduleServer: (academicYear: number) => any;
   setRotationScheduleOverride: (schedule: any | null) => void;
+  setSiteCmsOverride: (config: any | null | undefined) => void;
 }
 
 export function getDbClientForRequest(req: Request, deps: ServerRouteDeps): SupabaseClient<any, "public", any> {

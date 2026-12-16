@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo } from 'react';
 import { TabType, Announcement, Grade, PaymentRecord, UserProfile, ClassModule, StudentModuleProgress } from '../types';
 import { CLASSES_BY_YEAR } from '../constants';
 import { supabase } from '../supabase';
-import { useInstitutionalSettings, formatClp } from '../services/settingsService';
+import { useInstitutionalSettings, useSiteCmsConfig, formatClp } from '../services/settingsService';
 import {
   AGREEMENT_TYPE_META,
   computeEffectiveFeeCLP,
@@ -19,6 +19,7 @@ import { authFetch } from '../services/authFetch';
 import { getReadingPlanForModule } from '../services/readingPlanService';
 import { SBL_CREST_LOGO_PATH } from './InstitutionalBanner';
 import StudentOnboardingGuide from './StudentOnboardingGuide';
+import CmsCustomBlocks from './CmsCustomBlocks';
 import {
   getLastWatchedClass,
   LastWatchedClassRecord,
@@ -164,6 +165,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
   const isStudent = user?.role === 'student';
   const isTeacher = user?.role === 'teacher' || user?.role === 'admin';
   const instSettings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
   const activeCycle = instSettings.academic_year || 2026;
   const { agreement: myAgreement } = useMyFinancialAgreement(isStudent ? user?.id : null);
 
@@ -506,7 +508,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
               isEditorial ? 'text-[#A98B51]' : 'text-[#fad02c]'
             }`}
           >
-            <span>Panel Principal</span>
+            <span>{cms.portal.dashboard.panelLabel || 'Panel Principal'}</span>
             {isStudent && (
               <>
                 <span className="opacity-50" aria-hidden="true">·</span>
@@ -518,7 +520,9 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
             {isTeacher && (
               <>
                 <span className="opacity-50" aria-hidden="true">·</span>
-                <span className={isEditorial ? 'text-[#F5F1E8]' : 'text-cyan-200'}>Perfil Docente / Administrativo</span>
+                <span className={isEditorial ? 'text-[#F5F1E8]' : 'text-cyan-200'}>
+                  {cms.portal.dashboard.staffBadge || 'Perfil Docente / Administrativo'}
+                </span>
               </>
             )}
           </div>
@@ -527,7 +531,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
               isEditorial ? 'sbl-editorial-serif font-bold text-[#FAF7F0]' : 'font-black text-white'
             }`}
           >
-            Bienvenido, {user?.full_name?.split(' ')[0] || 'Estudiante'}
+            {cms.portal.dashboard.greetingPrefix || 'Bienvenido'}, {user?.full_name?.split(' ')[0] || 'Estudiante'}
           </h2>
           <p
             className={`text-xs sm:text-sm font-medium max-w-2xl ${
@@ -535,8 +539,8 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
             }`}
           >
             {isTeacher
-              ? 'Gestión académica, registro de notas, asistencias y tesorería estudiantil.'
-              : 'Resumen de tu estado financiero, progreso curricular y avisos del ciclo.'}
+              ? cms.portal.dashboard.teacherSubtitle || 'Gestión académica, registro de notas, asistencias y tesorería estudiantil.'
+              : cms.portal.dashboard.studentSubtitle || 'Resumen de tu estado financiero, progreso curricular y avisos del ciclo.'}
           </p>
         </div>
 
@@ -552,7 +556,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
               }`}
             >
               <i className="fa-solid fa-id-card text-base" aria-hidden="true"></i>
-              <span className="text-xs font-black">Ver mi Carnet Digital</span>
+              <span className="text-xs font-black">{cms.portal.dashboard.digitalCardButton || 'Ver mi Carnet Digital'}</span>
             </button>
           )}
           <div
@@ -600,7 +604,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
                 className="sbl-panel p-3.5 sm:p-4 rounded-2xl text-left hover:border-cyan-500/40 transition-all cursor-pointer sbl-focus-ring flex flex-col justify-between gap-1.5"
               >
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                  Finanzas
+                  {cms.portal.dashboard.quickAccessFinancesTitle || 'Finanzas'}
                 </span>
                 <div className="flex items-center justify-between gap-2">
                   <span className={`text-xs sm:text-sm font-black truncate ${financialStatus.accentTextClass}`}>
@@ -616,7 +620,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
                 className="sbl-panel p-3.5 sm:p-4 rounded-2xl text-left hover:border-cyan-500/40 transition-all cursor-pointer sbl-focus-ring flex flex-col justify-between gap-1.5"
               >
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                  Promedio Global
+                  {cms.portal.dashboard.quickAccessGradesTitle || 'Promedio Global'}
                 </span>
                 <div className="flex items-center justify-between gap-2 sbl-tabular">
                   <span className="text-sm sm:text-base font-black text-sky-800 dark:text-cyan-300">
@@ -632,7 +636,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
                 className="sbl-panel p-3.5 sm:p-4 rounded-2xl text-left hover:border-cyan-500/40 transition-all cursor-pointer sbl-focus-ring flex flex-col justify-between gap-1.5"
               >
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                  Asistencia
+                  {cms.portal.dashboard.quickAccessAttendanceTitle || 'Asistencia'}
                 </span>
                 <div className="flex items-center justify-between gap-2 sbl-tabular">
                   <span className="text-sm sm:text-base font-black text-emerald-700 dark:text-emerald-400">
@@ -648,7 +652,7 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
                 className="sbl-panel p-3.5 sm:p-4 rounded-2xl text-left hover:border-cyan-500/40 transition-all cursor-pointer sbl-focus-ring flex flex-col justify-between gap-1.5"
               >
                 <span className="text-[10px] font-black uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                  Clases Grabadas
+                  {cms.portal.dashboard.quickAccessClassesTitle || 'Clases Grabadas'}
                 </span>
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-[#fad02c] truncate">
@@ -1517,6 +1521,9 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
             </div>
           </section>
 
+          <div className="order-8">
+            <CmsCustomBlocks placement={['dashboard', 'students']} />
+          </div>
         </div>
       )}
 
@@ -1647,6 +1654,9 @@ const DashboardSection: React.FC<DashboardSectionProps> = ({
               isStaffPreview
               onNavigate={setActiveTab}
             />
+          </div>
+          <div className="md:col-span-3">
+            <CmsCustomBlocks placement="dashboard" />
           </div>
         </div>
       )}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { logUserActivity } from '../services/activityService';
-import { useInstitutionalSettings, formatClp, buildWhatsappHref } from '../services/settingsService';
+import { useInstitutionalSettings, useSiteCmsConfig, formatClp, buildWhatsappHref } from '../services/settingsService';
+import { TabType } from '../types';
 import {
   AGREEMENT_SCOPE_LABELS,
   AGREEMENT_TYPE_META,
@@ -16,6 +17,9 @@ interface TransferSectionProps {
 const TransferSection: React.FC<TransferSectionProps> = ({ user }) => {
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const settings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
+  const header = cms.portal.sectionHeaders?.[TabType.TRANSFER];
+  const transferCopy = cms.portal.transfer;
   const { agreement } = useMyFinancialAgreement(user?.id);
   const effectiveEnrollment = computeEffectiveFeeCLP(
     settings.enrollment_fee_clp,
@@ -48,13 +52,13 @@ const TransferSection: React.FC<TransferSectionProps> = ({ user }) => {
       {/* Encabezado Institucional de Sección */}
       <div className="space-y-1">
         <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-          Tesorería Institucional
+          {header?.eyebrow || 'Tesorería Institucional'}
         </p>
         <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-          Datos de Transferencia
+          {header?.title || 'Datos de Transferencia'}
         </h2>
         <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
-          Información oficial de cuenta bancaria para pago de matrícula y aranceles mensuales.
+          {header?.subtitle || 'Información oficial de cuenta bancaria para pago de matrícula y aranceles mensuales.'}
         </p>
       </div>
 
@@ -70,7 +74,7 @@ const TransferSection: React.FC<TransferSectionProps> = ({ user }) => {
               </div>
               <div className="min-w-0">
                 <span className="text-[10px] sm:text-[11px] font-black uppercase tracking-widest text-sky-700 dark:text-cyan-300">
-                  Cuenta Oficial
+                  {transferCopy?.cardKicker || 'Cuenta Oficial'}
                 </span>
                 <h3 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white truncate">
                   {settings.account_type} — {settings.bank_name}
@@ -147,10 +151,11 @@ const TransferSection: React.FC<TransferSectionProps> = ({ user }) => {
           <div className="sbl-panel rounded-3xl p-6 sm:p-8 border-sky-400/25 space-y-4">
             <div className="flex items-center gap-3 text-slate-900 dark:text-cyan-300">
               <AlertCircle className="w-6 h-6 text-sky-700 dark:text-[#fad02c] shrink-0" />
-              <h4 className="font-black text-base sm:text-lg">Envío Obligatorio de Comprobante</h4>
+              <h4 className="font-black text-base sm:text-lg">{transferCopy?.proofTitle || 'Envío Obligatorio de Comprobante'}</h4>
             </div>
             <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-sm sm:text-base">
-              Una vez realizada la transferencia, envía el comprobante al correo oficial para validar y registrar tu pago en el sistema:
+              {transferCopy?.proofInstructions ||
+                'Una vez realizada la transferencia, envía el comprobante al correo oficial para validar y registrar tu pago en el sistema:'}
             </p>
             
             <div className="p-3 sm:p-4 sbl-input-glass rounded-2xl flex flex-col sm:flex-row items-center justify-between gap-3">
@@ -171,29 +176,29 @@ const TransferSection: React.FC<TransferSectionProps> = ({ user }) => {
               </button>
             </div>
 
-            <div className="pt-2">
-              <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
-                Asuntos sugeridos para agilizar la validación:
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard('MATRICULA SEMINARIO', 'a1', false)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold sbl-card-inner text-slate-800 dark:text-slate-100 hover:opacity-90 transition-colors cursor-pointer flex items-center gap-1.5 sbl-focus-ring"
-                >
-                  {copiedId === 'a1' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                  MATRICULA SEMINARIO
-                </button>
-                <button
-                  type="button"
-                  onClick={() => copyToClipboard('MENSUALIDAD SEMINARIO', 'a2', false)}
-                  className="px-3.5 py-2 rounded-xl text-xs font-bold sbl-card-inner text-slate-800 dark:text-slate-100 hover:opacity-90 transition-colors cursor-pointer flex items-center gap-1.5 sbl-focus-ring"
-                >
-                  {copiedId === 'a2' ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
-                  MENSUALIDAD SEMINARIO
-                </button>
+            {(transferCopy?.suggestedSubjects || []).length > 0 && (
+              <div className="pt-2">
+                <p className="text-xs sm:text-sm font-bold text-slate-800 dark:text-slate-200 mb-2">
+                  {transferCopy?.suggestedSubjectsTitle || 'Asuntos sugeridos para agilizar la validación:'}
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  {(transferCopy?.suggestedSubjects || []).map((subj, idx) => {
+                    const keyId = `subj-${idx}`;
+                    return (
+                      <button
+                        key={keyId}
+                        type="button"
+                        onClick={() => copyToClipboard(subj, keyId, false)}
+                        className="px-3.5 py-2 rounded-xl text-xs font-bold sbl-card-inner text-slate-800 dark:text-slate-100 hover:opacity-90 transition-colors cursor-pointer flex items-center gap-1.5 sbl-focus-ring"
+                      >
+                        {copiedId === keyId ? <Check className="w-3.5 h-3.5 text-emerald-500" /> : <Copy className="w-3.5 h-3.5" />}
+                        {subj}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
 
@@ -271,7 +276,7 @@ const TransferSection: React.FC<TransferSectionProps> = ({ user }) => {
           {/* Contacto Oficial */}
           <div className="sbl-panel rounded-3xl p-6 sm:p-7 space-y-4">
             <h4 className="text-center font-black text-slate-900 dark:text-white text-base flex items-center justify-center gap-2">
-              <Sparkles className="w-4 h-4 text-amber-600 dark:text-[#fad02c]" /> Contacto de Tesorería
+              <Sparkles className="w-4 h-4 text-amber-600 dark:text-[#fad02c]" /> {transferCopy?.contactCardTitle || 'Contacto de Tesorería'}
             </h4>
             <div className="space-y-2.5">
               <a 

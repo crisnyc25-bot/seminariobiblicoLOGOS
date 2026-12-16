@@ -3,13 +3,14 @@ import {
   UserProfile,
   StudentRequest,
   RequestCategory,
-  RequestStatus
+  RequestStatus,
+  TabType
 } from '../types';
 import { supabase } from '../supabase';
 import { authFetch } from '../services/authFetch';
 import { dispatchStaffEventEmail } from '../services/emailService';
 import { MODULES_BY_YEAR } from '../constants';
-import { useInstitutionalSettings } from '../services/settingsService';
+import { useInstitutionalSettings, useSiteCmsConfig } from '../services/settingsService';
 import {
   FileCheck2,
   Plus,
@@ -75,6 +76,8 @@ function isSafeHttpUrl(url?: string | null): boolean {
 
 const RequestsSection: React.FC<RequestsSectionProps> = ({ user, initialDraft, onClearDraft }) => {
   const instSettings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.REQUESTS];
   const isStaff = user?.role === 'teacher' || user?.role === 'admin';
 
   const [requests, setRequests] = useState<StudentRequest[]>([]);
@@ -332,15 +335,15 @@ const RequestsSection: React.FC<RequestsSectionProps> = ({ user, initialDraft, o
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="space-y-1">
           <p className="text-xs font-bold uppercase tracking-[0.18em] text-sky-700 dark:text-cyan-300">
-            {isStaff ? 'Gestión de Secretaría y Docentes' : 'Trámites Estudiantiles en Línea'}
+            {isStaff ? 'Gestión de Secretaría y Docentes' : (sectionHdr?.eyebrow || 'Trámites Estudiantiles en Línea')}
           </p>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-            Centro de Solicitudes y Justificativos
+            {sectionHdr?.title || 'Centro de Solicitudes y Justificativos'}
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-300 font-medium">
             {isStaff
               ? `Revisa justificativos de asistencia, solicitudes de certificados y prórrogas (${pendingCount} por atender).`
-              : 'Envía justificativos de inasistencia, solicita certificados de alumno regular o convenios de pago.'}
+              : (sectionHdr?.subtitle || 'Envía justificativos de inasistencia, solicita certificados de alumno regular o convenios de pago.')}
           </p>
         </div>
 

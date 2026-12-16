@@ -323,6 +323,7 @@ export function registerGeneralAdminRoutes(app: Express, deps: ServerRouteDeps) 
 
       const probes: Array<{ id: string; label: string; table: string; column: string; category: string }> = [
         { id: "general_admin", label: "Rol Administrador General", table: "profiles", column: "is_general_admin", category: "Seguridad" },
+        { id: "site_cms_config", label: "CMS y textos autoadministrables", table: "institutional_settings", column: "site_cms_config", category: "Sistema" },
         { id: "maintenance_mode", label: "Modo Mantención Web persistente", table: "institutional_settings", column: "maintenance_mode", category: "Sistema" },
         { id: "rotation_schedule", label: "Cronograma de Rotación Anual", table: "institutional_settings", column: "annual_rotation_schedule", category: "Académico" },
         { id: "chat_polls_col", label: "Columna de encuestas en chat", table: "community_posts", column: "poll_data", category: "Comunidad" },

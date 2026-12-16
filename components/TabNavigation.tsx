@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { TabType } from '../types';
 import { useVisualIdentity } from '../contexts/VisualIdentityContext';
+import { useSiteCmsConfig } from '../services/settingsService';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Home,
@@ -39,6 +40,9 @@ const TabNavigation: React.FC<TabNavigationProps> = ({
   unreadChatCount = 0,
 }) => {
   const { isEditorial } = useVisualIdentity();
+  const cms = useSiteCmsConfig();
+  const dock = cms.portal.dockLabels;
+  const tabLbls = cms.portal.tabLabels;
   const [isHubOpen, setIsHubOpen] = useState(false);
   const triggerButtonRef = useRef<HTMLButtonElement>(null);
   const hubContentRef = useRef<HTMLDivElement>(null);
@@ -65,41 +69,41 @@ const TabNavigation: React.FC<TabNavigationProps> = ({
   }, [isHubOpen]);
 
   const studentDockTabs = [
-    { id: TabType.DASHBOARD, label: 'Inicio', icon: <Home className="w-5 h-5" /> },
-    { id: TabType.RECORDED_CLASSES, label: 'Clases', icon: <Video className="w-5 h-5" /> },
-    { id: TabType.COMMUNITY, label: 'Chat', icon: <MessageCircle className="w-5 h-5" /> },
-    { id: TabType.ATTENDANCE, label: 'Asistencia', icon: <ClipboardCheck className="w-5 h-5" /> },
-    { id: TabType.MY_GRADES, label: 'Perfil', icon: <User className="w-5 h-5" /> },
+    { id: TabType.DASHBOARD, label: dock.dashboard || 'Inicio', icon: <Home className="w-5 h-5" /> },
+    { id: TabType.RECORDED_CLASSES, label: dock.classes || 'Clases', icon: <Video className="w-5 h-5" /> },
+    { id: TabType.COMMUNITY, label: dock.chat || 'Chat', icon: <MessageCircle className="w-5 h-5" /> },
+    { id: TabType.ATTENDANCE, label: dock.attendance || 'Asistencia', icon: <ClipboardCheck className="w-5 h-5" /> },
+    { id: TabType.MY_GRADES, label: dock.grades || 'Perfil', icon: <User className="w-5 h-5" /> },
   ];
 
   const teacherDockTabs = [
-    { id: TabType.DASHBOARD, label: 'Inicio', icon: <Home className="w-5 h-5" /> },
-    { id: TabType.TEACHER_PANEL, label: 'Gestión', icon: <Users className="w-5 h-5" /> },
-    { id: TabType.COMMUNITY, label: 'Chat', icon: <MessageCircle className="w-5 h-5" /> },
-    { id: TabType.ADMINISTRATION, label: 'Admin', icon: <Settings className="w-5 h-5" /> },
-    { id: TabType.BIBLE, label: 'Biblia', icon: <BookOpen className="w-5 h-5" /> },
+    { id: TabType.DASHBOARD, label: dock.dashboard || 'Inicio', icon: <Home className="w-5 h-5" /> },
+    { id: TabType.TEACHER_PANEL, label: dock.teacher || 'Gestión', icon: <Users className="w-5 h-5" /> },
+    { id: TabType.COMMUNITY, label: dock.chat || 'Chat', icon: <MessageCircle className="w-5 h-5" /> },
+    { id: TabType.ADMINISTRATION, label: dock.admin || 'Admin', icon: <Settings className="w-5 h-5" /> },
+    { id: TabType.BIBLE, label: dock.bible || 'Biblia', icon: <BookOpen className="w-5 h-5" /> },
   ];
 
   const dockTabs = userRole === 'student' ? studentDockTabs : teacherDockTabs;
   const formattedUnread = unreadChatCount > 99 ? '99+' : unreadChatCount > 0 ? String(unreadChatCount) : null;
 
   const allTabs = [
-    { id: TabType.DASHBOARD, label: 'Inicio', icon: <Home />, color: 'bg-gradient-to-br from-sky-500 to-blue-600' },
-    { id: TabType.MY_GRADES, label: 'Perfil y Notas', icon: <User />, color: 'bg-gradient-to-br from-indigo-500 to-blue-700' },
-    { id: TabType.RECORDED_CLASSES, label: 'Clases Grabadas', icon: <Video />, color: 'bg-gradient-to-br from-amber-500 to-orange-600' },
-    { id: TabType.LIBRARY, label: 'Biblioteca', icon: <LibraryIcon />, color: 'bg-gradient-to-br from-emerald-500 to-teal-600' },
-    { id: TabType.TRANSFER, label: 'Pagos y Tesorería', icon: <CreditCard />, color: 'bg-gradient-to-br from-rose-500 to-pink-600' },
-    { id: TabType.ACADEMIC_PROGRESS, label: 'Malla Curricular', icon: <LayoutGrid />, color: 'bg-gradient-to-br from-violet-500 to-indigo-600' },
-    { id: TabType.ATTENDANCE, label: 'Asistencia', icon: <ClipboardCheck />, color: 'bg-gradient-to-br from-teal-500 to-cyan-600' },
-    { id: TabType.CERTIFICATES, label: 'Certificados', icon: <Award />, color: 'bg-gradient-to-br from-amber-400 to-amber-600' },
-    { id: TabType.CALENDAR, label: 'Calendario', icon: <Calendar />, color: 'bg-gradient-to-br from-cyan-500 to-sky-600' },
-    { id: TabType.ANNOUNCEMENTS, label: 'Anuncios', icon: <Bell />, color: 'bg-gradient-to-br from-pink-500 to-rose-600' },
-    { id: TabType.REQUESTS, label: 'Solicitudes', icon: <FileCheck2 />, color: 'bg-gradient-to-br from-orange-500 to-amber-600' },
-    { id: TabType.COMMUNITY, label: 'Chat Grupal', icon: <MessageCircle />, color: 'bg-gradient-to-br from-teal-500 to-emerald-600' },
-    { id: TabType.PRAYER_WALL, label: 'Muro de Oración', icon: <HeartHandshake />, color: 'bg-gradient-to-br from-rose-500 to-amber-500' },
-    { id: TabType.BIBLE, label: 'Biblia Online', icon: <BookOpen />, color: 'bg-gradient-to-br from-emerald-600 to-cyan-700' },
-    { id: TabType.DOCUMENTS, label: 'Documentos', icon: <FileText />, color: 'bg-gradient-to-br from-slate-600 to-slate-800' },
-    { id: TabType.TOOLS, label: 'Herramientas de estudio', icon: <Wrench />, color: 'bg-gradient-to-br from-amber-500 to-yellow-600' },
+    { id: TabType.DASHBOARD, label: tabLbls[TabType.DASHBOARD] || 'Inicio', icon: <Home />, color: 'bg-gradient-to-br from-sky-500 to-blue-600' },
+    { id: TabType.MY_GRADES, label: tabLbls[TabType.MY_GRADES] || 'Perfil y Notas', icon: <User />, color: 'bg-gradient-to-br from-indigo-500 to-blue-700' },
+    { id: TabType.RECORDED_CLASSES, label: tabLbls[TabType.RECORDED_CLASSES] || 'Clases Grabadas', icon: <Video />, color: 'bg-gradient-to-br from-amber-500 to-orange-600' },
+    { id: TabType.LIBRARY, label: tabLbls[TabType.LIBRARY] || 'Biblioteca', icon: <LibraryIcon />, color: 'bg-gradient-to-br from-emerald-500 to-teal-600' },
+    { id: TabType.TRANSFER, label: tabLbls[TabType.TRANSFER] || 'Pagos y Tesorería', icon: <CreditCard />, color: 'bg-gradient-to-br from-rose-500 to-pink-600' },
+    { id: TabType.ACADEMIC_PROGRESS, label: tabLbls[TabType.ACADEMIC_PROGRESS] || 'Malla Curricular', icon: <LayoutGrid />, color: 'bg-gradient-to-br from-violet-500 to-indigo-600' },
+    { id: TabType.ATTENDANCE, label: tabLbls[TabType.ATTENDANCE] || 'Asistencia', icon: <ClipboardCheck />, color: 'bg-gradient-to-br from-teal-500 to-cyan-600' },
+    { id: TabType.CERTIFICATES, label: tabLbls[TabType.CERTIFICATES] || 'Certificados', icon: <Award />, color: 'bg-gradient-to-br from-amber-400 to-amber-600' },
+    { id: TabType.CALENDAR, label: tabLbls[TabType.CALENDAR] || 'Calendario', icon: <Calendar />, color: 'bg-gradient-to-br from-cyan-500 to-sky-600' },
+    { id: TabType.ANNOUNCEMENTS, label: tabLbls[TabType.ANNOUNCEMENTS] || 'Anuncios', icon: <Bell />, color: 'bg-gradient-to-br from-pink-500 to-rose-600' },
+    { id: TabType.REQUESTS, label: tabLbls[TabType.REQUESTS] || 'Solicitudes', icon: <FileCheck2 />, color: 'bg-gradient-to-br from-orange-500 to-amber-600' },
+    { id: TabType.COMMUNITY, label: tabLbls[TabType.COMMUNITY] || 'Chat Grupal', icon: <MessageCircle />, color: 'bg-gradient-to-br from-teal-500 to-emerald-600' },
+    { id: TabType.PRAYER_WALL, label: tabLbls[TabType.PRAYER_WALL] || 'Muro de Oración', icon: <HeartHandshake />, color: 'bg-gradient-to-br from-rose-500 to-amber-500' },
+    { id: TabType.BIBLE, label: tabLbls[TabType.BIBLE] || 'Biblia Online', icon: <BookOpen />, color: 'bg-gradient-to-br from-emerald-600 to-cyan-700' },
+    { id: TabType.DOCUMENTS, label: tabLbls[TabType.DOCUMENTS] || 'Documentos', icon: <FileText />, color: 'bg-gradient-to-br from-slate-600 to-slate-800' },
+    { id: TabType.TOOLS, label: tabLbls[TabType.TOOLS] || 'Herramientas de estudio', icon: <Wrench />, color: 'bg-gradient-to-br from-amber-500 to-yellow-600' },
   ];
 
   const filteredHubTabs = allTabs.filter(tab => {
@@ -251,14 +255,14 @@ const TabNavigation: React.FC<TabNavigationProps> = ({
                         : 'font-black sbl-section-heading'
                     }`}
                   >
-                    Explorar Portal
+                    {cms.portal.hubTitle || 'Explorar Portal'}
                   </h2>
                   <p
                     className={`font-medium text-xs sm:text-sm truncate ${
                       isEditorial ? 'text-[#5A5F64]' : 'text-slate-600 dark:text-slate-300'
                     }`}
                   >
-                    Acceso directo a todas las herramientas del portal
+                    {cms.portal.hubSubtitle || 'Acceso directo a todas las herramientas del portal'}
                   </p>
                 </div>
                 <button
@@ -344,7 +348,7 @@ const TabNavigation: React.FC<TabNavigationProps> = ({
                         isEditorial ? 'text-[#5A5F64]' : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >
-                      Gestión Docente y Administrativa
+                      {cms.portal.hubStaffSectionTitle || 'Gestión Docente y Administrativa'}
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                       <button
@@ -373,7 +377,7 @@ const TabNavigation: React.FC<TabNavigationProps> = ({
                             <Users className="w-5 h-5" />
                           </div>
                           <div className="text-left min-w-0">
-                            <p className="text-sm font-black truncate">Gestión Docente</p>
+                            <p className="text-sm font-black truncate">{tabLbls[TabType.TEACHER_PANEL] || 'Gestión Docente'}</p>
                             <p
                               className={`text-[11px] font-medium truncate ${
                                 isEditorial
@@ -410,13 +414,13 @@ const TabNavigation: React.FC<TabNavigationProps> = ({
                             <Settings className={`w-5 h-5 ${isEditorial ? 'text-[#A98B51]' : 'text-[#fad02c]'}`} />
                           </div>
                           <div className="text-left min-w-0">
-                            <p className="text-sm font-black text-white truncate">Administración</p>
+                            <p className="text-sm font-black text-white truncate">{tabLbls[TabType.ADMINISTRATION] || 'Administración'}</p>
                             <p
                               className={`text-[11px] font-medium truncate ${
                                 isEditorial ? 'text-[#F5F1E8]/80' : 'text-slate-200'
                               }`}
                             >
-                              Usuarios, pagos y sistema
+                              CMS web, usuarios, pagos y sistema
                             </p>
                           </div>
                         </div>

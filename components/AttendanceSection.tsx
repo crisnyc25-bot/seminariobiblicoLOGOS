@@ -3,7 +3,8 @@ import { supabase } from '../supabase';
 import { authFetch } from '../services/authFetch';
 import { logUserActivity } from '../services/activityService';
 import { MODULES_BY_YEAR } from '../constants';
-import { useInstitutionalSettings } from '../services/settingsService';
+import { TabType } from '../types';
+import { useInstitutionalSettings, useSiteCmsConfig } from '../services/settingsService';
 import { 
   Calendar as CalendarIcon, 
   ClipboardCheck, 
@@ -83,6 +84,8 @@ interface RpcResponse {
 
 const AttendanceSection: React.FC<AttendanceSectionProps> = ({ user, attendanceToken, onClearToken, onJustifyAbsence }) => {
   const instSettings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
+  const sectionHdr = cms.portal.sectionHeaders?.[TabType.ATTENDANCE];
   const userId = user?.id;
   const isStaffUser = user?.role === 'teacher' || user?.role === 'admin';
   const [academicLevel, setAcademicLevel] = useState<string>('');
@@ -697,13 +700,13 @@ const AttendanceSection: React.FC<AttendanceSectionProps> = ({ user, attendanceT
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div className="space-y-1">
           <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
-            Control Académico
+            {sectionHdr?.eyebrow || 'Control Académico'}
           </p>
           <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
-            Asistencia
+            {sectionHdr?.title || 'Asistencia'}
           </h2>
           <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
-            Registra tus cátedras cursadas y verifica tu historial convalidado en la nube.
+            {sectionHdr?.subtitle || 'Registra tus cátedras cursadas y verifica tu historial convalidado en la nube.'}
           </p>
         </div>
 

@@ -476,7 +476,22 @@ CREATE TABLE IF NOT EXISTS public.push_vapid_config (
 
 ALTER TABLE public.push_vapid_config ENABLE ROW LEVEL SECURITY;`;
 
+export const SQL_SITE_CMS_CONFIG = `-- ==============================================================================
+-- MIGRACIÓN: PANEL AUTOADMINISTRABLE GENERAL DE TEXTOS Y CONTENIDO WEB (CMS)
+-- Seminario Bíblico Logos (2026-12-14)
+-- ==============================================================================
+
+ALTER TABLE public.institutional_settings
+  ADD COLUMN IF NOT EXISTS site_cms_config JSONB NULL;`;
+
 export const SQL_MIGRATIONS_CATALOG: SqlMigrationEntry[] = [
+  {
+    id: '20261214_site_cms_config',
+    title: 'Autoadministración General de Textos y Contenidos (CMS)',
+    description:
+      'Agrega la columna site_cms_config (JSONB) en institutional_settings para guardar de forma permanente en Supabase todos los textos de portada, portal, menús, documentos, herramientas y bloques extra editados por el administrador.',
+    sql: SQL_SITE_CMS_CONFIG,
+  },
   {
     id: '20261213_community_realtime',
     title: 'Chat en Tiempo Real Seguro (Supabase Realtime + RLS por Cohorte)',
@@ -524,3 +539,4 @@ export const SQL_MIGRATIONS_CATALOG: SqlMigrationEntry[] = [
     sql: SQL_SCHOLARSHIPS_ONLY,
   },
 ];
+

@@ -29,6 +29,7 @@ import { registerCalendarAndPushRoutes } from "./server/routes/calendarAndPushRo
 import { registerRetentionAndPrayerRoutes } from "./server/routes/retentionAndPrayerRoutes.ts";
 import { registerAcademicSchedulesRoutes } from "./server/routes/academicSchedulesRoutes.ts";
 import { registerAuditRoutes } from "./server/routes/auditRoutes.ts";
+import { registerCmsRoutes } from "./server/routes/cmsRoutes.ts";
 import { hasMemoryAuditFallback, recordSensitiveAuditEvent } from "./server/services/auditLogService.ts";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -120,14 +121,35 @@ function getSupabaseUrl(): string {
   return "";
 }
 
+function cleanSupabaseEnvKey(rawValue: string | undefined, varNames: string[]): string {
+  let raw = (rawValue || "").trim();
+  raw = raw.replace(/^['"]|['"]$/g, "").trim();
+  for (const name of varNames) {
+    const prefixRe = new RegExp(`^${name}\\s*=\\s*`, "i");
+    raw = raw.replace(prefixRe, "").trim();
+  }
+  return raw.replace(/^['"]|['"]$/g, "").trim();
+}
+
+function getSupabaseServiceRoleKey(): string {
+  return cleanSupabaseEnvKey(process.env.SUPABASE_SERVICE_ROLE_KEY, ["SUPABASE_SERVICE_ROLE_KEY"]);
+}
+
+function getSupabaseAnonKey(): string {
+  return cleanSupabaseEnvKey(
+    process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY,
+    ["VITE_SUPABASE_ANON_KEY", "SUPABASE_ANON_KEY"]
+  );
+}
+
 function hasSupabaseAdminConfig(): boolean {
-  return Boolean(getSupabaseUrl() && process.env.SUPABASE_SERVICE_ROLE_KEY?.trim());
+  return Boolean(getSupabaseUrl() && getSupabaseServiceRoleKey());
 }
 
 // Función para obtener el cliente administrativo de forma segura (Lazy Initialization)
 function getSupabaseAdmin() {
   const url = getSupabaseUrl();
-  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  const key = getSupabaseServiceRoleKey();
   
   if (!url || !key) {
     throw new Error("Faltan las variables de entorno SUPABASE_URL o SUPABASE_SERVICE_ROLE_KEY.");
@@ -144,7 +166,7 @@ function getSupabaseAdmin() {
 // Respaldo seguro usando el token Bearer del propio usuario cuando no existe SERVICE_ROLE_KEY
 function getSupabaseAuthClient(userToken: string) {
   const url = getSupabaseUrl();
-  const anonKey = process.env.VITE_SUPABASE_ANON_KEY?.trim();
+  const anonKey = getSupabaseAnonKey();
 
   if (!url || !anonKey) {
     throw new Error("Faltan las variables SUPABASE_URL y VITE_SUPABASE_ANON_KEY.");
@@ -165,7 +187,7 @@ function getSupabaseAuthClient(userToken: string) {
 
 function getSupabaseAnonServerClient() {
   const url = getSupabaseUrl();
-  const anonKey = process.env.VITE_SUPABASE_ANON_KEY?.trim();
+  const anonKey = getSupabaseAnonKey();
 
   if (!url || !anonKey) {
     throw new Error("Faltan las variables SUPABASE_URL y VITE_SUPABASE_ANON_KEY.");
@@ -235,7 +257,7 @@ async function verifyBearerToken(
   }
 
   const useAdmin = hasSupabaseAdminConfig();
-  if (!useAdmin && (!getSupabaseUrl() || !process.env.VITE_SUPABASE_ANON_KEY?.trim())) {
+  if (!useAdmin && (!getSupabaseUrl() || !getSupabaseAnonKey())) {
     return {
       authUser: null,
       error: "Falta configurar SUPABASE_URL y las llaves de Supabase en el servidor.",
@@ -435,6 +457,7 @@ const DEFAULT_INSTITUTIONAL_SETTINGS: InstitutionalSettingsServer = {
   maintenance_verse:
     "«Todo lo que hagáis, hacedlo de corazón, como para el Señor» — Colosenses 3:23",
   annual_rotation_schedule: null,
+  site_cms_config: null,
 };
 
 const SERVER_MODULES_BY_YEAR: Record<number, string[]> = {
@@ -595,6 +618,7 @@ function sanitizeAnnualRotationScheduleServer(raw: any, academicYear: number) {
 }
 
 let serverRotationScheduleOverride: any | null = null;
+let serverSiteCmsOverride: any | null | undefined = undefined;
 
 // Respaldo en memoria para modo mantención y mes de cierre en caso de que falte ejecutar la migración SQL de columnas nuevas
 let serverMaintenanceOverride: {
@@ -629,7 +653,7 @@ async function loadInstitutionalSettingsFromDb(
   let migrationPending = false;
 
   try {
-    if (getSupabaseUrl() && (hasSupabaseAdminConfig() || process.env.VITE_SUPABASE_ANON_KEY?.trim())) {
+    if (getSupabaseUrl() && (hasSupabaseAdminConfig() || getSupabaseAnonKey())) {
       const client = hasSupabaseAdminConfig() ? getSupabaseAdmin() : getSupabaseAnonServerClient();
       const { data, error } = await client
         .from("institutional_settings")
@@ -700,6 +724,12 @@ async function loadInstitutionalSettingsFromDb(
               : serverRotationScheduleOverride
                 ? sanitizeAnnualRotationScheduleServer(serverRotationScheduleOverride, academicYear)
                 : null,
+          site_cms_config:
+            serverSiteCmsOverride !== undefined
+              ? serverSiteCmsOverride
+              : Object.prototype.hasOwnProperty.call(data, "site_cms_config")
+                ? data.site_cms_config ?? null
+                : null,
         };
       }
     }
@@ -712,6 +742,10 @@ async function loadInstitutionalSettingsFromDb(
       serverRotationScheduleOverride,
       settings.academic_year
     );
+  }
+
+  if (serverSiteCmsOverride !== undefined) {
+    settings.site_cms_config = serverSiteCmsOverride;
   }
 
   if (serverBillingEndMonthOverride) {
@@ -906,6 +940,8 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       },
     },
     crossOriginEmbedderPolicy: false,
+    crossOriginOpenerPolicy: false,
+    crossOriginResourcePolicy: { policy: "cross-origin" },
     frameguard: false
   }));
 
@@ -916,9 +952,11 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       try {
         const originUrl = new URL(origin);
         const forwardedHost = (req.headers["x-forwarded-host"] as string)?.split(",")[0]?.trim();
-        const hostHeader = forwardedHost || req.headers.host || "";
-        const expectedHostname = hostHeader.split(":")[0];
-        if (expectedHostname && originUrl.hostname !== expectedHostname) {
+        const rawHost = (req.headers.host || "").split(",")[0]?.trim();
+        const allowedHostnames = new Set(
+          [forwardedHost?.split(":")[0], rawHost?.split(":")[0]].filter(Boolean) as string[]
+        );
+        if (allowedHostnames.size > 0 && !allowedHostnames.has(originUrl.hostname)) {
           return res.status(403).json({ error: "Origen no autorizado para consumir la API." });
         }
       } catch {
@@ -942,6 +980,14 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
     standardHeaders: true,
     legacyHeaders: false,
     message: { error: "Límite de operaciones administrativas alcanzado temporalmente." }
+  });
+
+  const staffPaymentLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: 300,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: "Límite temporal de actualización de pagos alcanzado. Espera unos minutos." }
   });
 
   const youtubeRefreshLimiter = rateLimit({
@@ -1049,6 +1095,7 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       if (serverMaintenanceOverride !== null) list.push("Modo mantención temporal en memoria");
       if (serverBillingEndMonthOverride !== null) list.push("Mes de cierre financiero temporal en memoria");
       if (serverRotationScheduleOverride !== null) list.push("Rotación anual temporal en memoria");
+      if (serverSiteCmsOverride !== undefined) list.push("Autoadministración CMS temporal en memoria");
       if (hasMemoryAuditFallback()) list.push("Historial de auditoría temporal en memoria");
       return list;
     },
@@ -1056,6 +1103,9 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
     getDefaultRotationScheduleServer,
     setRotationScheduleOverride: (schedule) => {
       serverRotationScheduleOverride = schedule;
+    },
+    setSiteCmsOverride: (config) => {
+      serverSiteCmsOverride = config;
     },
   };
 
@@ -1066,6 +1116,7 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
   registerRetentionAndPrayerRoutes(app, routeDeps);
   registerAcademicSchedulesRoutes(app, routeDeps);
   registerAuditRoutes(app, routeDeps);
+  registerCmsRoutes(app, routeDeps);
 
   // --- HEALTH CHECK LIGERO & KEEP-ALIVE DE SUPABASE (público, sin exposición de datos) ---
   app.get("/api/health", async (_req: Request, res: Response) => {
@@ -1074,7 +1125,7 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
     const runtime = process.env.VERCEL || process.env.VERCEL_ENV ? "vercel" : "node";
 
     const hasAdmin = hasSupabaseAdminConfig();
-    const hasAnon = Boolean(getSupabaseUrl() && process.env.VITE_SUPABASE_ANON_KEY?.trim());
+    const hasAnon = Boolean(getSupabaseUrl() && getSupabaseAnonKey());
     if (!hasAdmin && !hasAnon) {
       return res.status(200).json({ ok: true, status: "ok", db: "unconfigured", runtime, timestamp });
     }
@@ -1286,7 +1337,11 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
         curriculum_plan_version,
         academic_notes,
         unlocked_years,
-        unlocked_modules
+        unlocked_modules,
+        city,
+        church_name,
+        pastor_reference,
+        emergency_contact
       } = req.body || {};
 
       const normalizedEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -1362,6 +1417,10 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       if (academic_notes !== undefined) profileData.academic_notes = academic_notes || null;
       if (unlocked_years !== undefined) profileData.unlocked_years = sanitizeUnlockedYears(unlocked_years);
       if (unlocked_modules !== undefined) profileData.unlocked_modules = sanitizeUnlockedModules(unlocked_modules);
+      if (city !== undefined) profileData.city = typeof city === "string" && city.trim() ? city.trim().slice(0, 120) : null;
+      if (church_name !== undefined) profileData.church_name = typeof church_name === "string" && church_name.trim() ? church_name.trim().slice(0, 160) : null;
+      if (pastor_reference !== undefined) profileData.pastor_reference = typeof pastor_reference === "string" && pastor_reference.trim() ? pastor_reference.trim().slice(0, 160) : null;
+      if (emergency_contact !== undefined) profileData.emergency_contact = typeof emergency_contact === "string" && emergency_contact.trim() ? emergency_contact.trim().slice(0, 160) : null;
 
       const { error: profileError, strippedColumns } = await mutateProfileWithFallback(
         supabaseAdmin,
@@ -1431,7 +1490,11 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
         curriculum_plan_version,
         academic_notes,
         unlocked_years,
-        unlocked_modules
+        unlocked_modules,
+        city,
+        church_name,
+        pastor_reference,
+        emergency_contact
       } = req.body || {};
 
       const rawEmail = typeof email === "string" ? email.trim().toLowerCase() : "";
@@ -1574,6 +1637,10 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       if (academic_notes !== undefined) profileUpdates.academic_notes = academic_notes || null;
       if (unlocked_years !== undefined) profileUpdates.unlocked_years = sanitizeUnlockedYears(unlocked_years);
       if (unlocked_modules !== undefined) profileUpdates.unlocked_modules = sanitizeUnlockedModules(unlocked_modules);
+      if (city !== undefined) profileUpdates.city = typeof city === "string" && city.trim() ? city.trim().slice(0, 120) : null;
+      if (church_name !== undefined) profileUpdates.church_name = typeof church_name === "string" && church_name.trim() ? church_name.trim().slice(0, 160) : null;
+      if (pastor_reference !== undefined) profileUpdates.pastor_reference = typeof pastor_reference === "string" && pastor_reference.trim() ? pastor_reference.trim().slice(0, 160) : null;
+      if (emergency_contact !== undefined) profileUpdates.emergency_contact = typeof emergency_contact === "string" && emergency_contact.trim() ? emergency_contact.trim().slice(0, 160) : null;
 
       const { error: profileError, strippedColumns } = await mutateProfileWithFallback(
         supabaseAdmin,
@@ -1862,12 +1929,12 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
     }
   });
 
-  app.post("/api/staff/payments", strictAdminLimiter, requireAuth, requireStaff, async (req: AuthenticatedRequest, res) => {
+  app.post("/api/staff/payments", staffPaymentLimiter, requireAuth, requireStaff, async (req: AuthenticatedRequest, res) => {
     try {
       const { user_id, item_name, amount, category, academic_year, payment_kind, installment_month, status } = req.body || {};
-      const targetUserId = String(user_id || "");
-      const cleanItem = typeof item_name === "string" ? item_name.trim() : "";
-      const cleanStatus = String(status || "");
+      const targetUserId = String(user_id || "").trim();
+      const cleanItem = typeof item_name === "string" ? item_name.trim().slice(0, 200) : "";
+      const cleanStatus = String(status || "").trim();
 
       if (!UUID_REGEX.test(targetUserId) || !cleanItem || !["paid", "late", "pending"].includes(cleanStatus)) {
         return res.status(400).json({ error: "Datos de pago inválidos." });
@@ -1877,81 +1944,159 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
       const nowIso = new Date().toISOString();
 
       const { settings: instSettings } = await loadInstitutionalSettingsFromDb();
-      const defaultAmount = String(category || "").toLowerCase().includes("matrícula")
+      const cleanCategory = typeof category === "string" && category.trim() ? category.trim().slice(0, 80) : "Mensualidad";
+      const defaultAmount = cleanCategory.toLowerCase().includes("matr")
         ? instSettings.enrollment_fee_clp
         : instSettings.monthly_fee_clp;
 
-      const fullPayload: Record<string, any> = {
+      const numericAmount = Number(amount);
+      const resolvedAmount =
+        Number.isFinite(numericAmount) && numericAmount >= 0
+          ? Math.round(numericAmount)
+          : defaultAmount;
+
+      const parsedYear = Number(academic_year);
+      const cleanAcademicYear =
+        Number.isInteger(parsedYear) && parsedYear >= 2000 && parsedYear <= 2100 ? parsedYear : null;
+
+      const parsedMonth = Number(installment_month);
+      const cleanInstallmentMonth =
+        Number.isInteger(parsedMonth) && parsedMonth >= 1 && parsedMonth <= 12 ? parsedMonth : null;
+
+      const cleanPaymentKind =
+        payment_kind === "enrollment" || payment_kind === "tuition" ? payment_kind : null;
+
+      const candidatePayload: Record<string, any> = {
         user_id: targetUserId,
         item_name: cleanItem,
-        amount: Number(amount) || defaultAmount,
-        category: category || "Mensualidad",
-        academic_year: academic_year ?? null,
-        payment_kind: payment_kind ?? null,
-        installment_month: installment_month ?? null,
+        amount: resolvedAmount,
+        category: cleanCategory,
+        academic_year: cleanAcademicYear,
+        payment_kind: cleanPaymentKind,
+        installment_month: cleanInstallmentMonth,
         status: cleanStatus,
         updated_at: nowIso,
       };
 
-      const legacyPayload: Record<string, any> = {
-        user_id: targetUserId,
-        item_name: cleanItem,
-        amount: Number(amount) || defaultAmount,
-        category: category || "Mensualidad",
-        status: cleanStatus,
-        updated_at: nowIso,
-      };
+      const OPTIONAL_PAYMENT_COLS = [
+        "academic_year",
+        "payment_kind",
+        "installment_month",
+        "category",
+        "amount",
+        "updated_at",
+      ];
 
-      const minimalPayload: Record<string, any> = {
-        user_id: targetUserId,
-        item_name: cleanItem,
-        status: cleanStatus,
-        updated_at: nowIso,
-      };
+      // Buscar filas existentes sin .maybeSingle() para tolerar posibles duplicados históricos
+      let existingRows: Array<{ id: string; item_name?: string }> = [];
+      const exactLookup = await supabaseAdmin
+        .from("payments")
+        .select("id, item_name")
+        .eq("user_id", targetUserId)
+        .eq("item_name", cleanItem)
+        .limit(10);
 
-      const savePaymentPayload = async (payload: Record<string, any>) => {
-        const resUpsert = await supabaseAdmin.from("payments").upsert(payload, { onConflict: "user_id,item_name" }).select();
-        if (resUpsert.error && String(resUpsert.error.message || "").toLowerCase().includes("unique")) {
-          const { data: existing } = await supabaseAdmin
-            .from("payments")
-            .select("id")
-            .eq("user_id", targetUserId)
-            .eq("item_name", cleanItem)
-            .maybeSingle();
-          if (existing?.id) {
-            return supabaseAdmin.from("payments").update(payload).eq("id", existing.id).select();
-          }
-          return supabaseAdmin.from("payments").insert([payload]).select();
-        }
-        return resUpsert;
-      };
-
-      let result = await savePaymentPayload(fullPayload);
-      if (result.error && (String(result.error.message || "").toLowerCase().includes("column") || String((result.error as any).code || "") === "PGRST204")) {
-        result = await savePaymentPayload(legacyPayload);
-        if (result.error && (String(result.error.message || "").toLowerCase().includes("column") || String((result.error as any).code || "") === "PGRST204")) {
-          result = await savePaymentPayload(minimalPayload);
+      if (!exactLookup.error && Array.isArray(exactLookup.data) && exactLookup.data.length > 0) {
+        existingRows = exactLookup.data as any[];
+      } else {
+        const ilikeLookup = await supabaseAdmin
+          .from("payments")
+          .select("id, item_name")
+          .eq("user_id", targetUserId)
+          .ilike("item_name", cleanItem)
+          .limit(10);
+        if (!ilikeLookup.error && Array.isArray(ilikeLookup.data) && ilikeLookup.data.length > 0) {
+          existingRows = ilikeLookup.data as any[];
         }
       }
-      if (result.error) throw result.error;
+
+      const executePaymentMutation = async (payload: Record<string, any>) => {
+        if (existingRows.length > 0) {
+          const primaryId = existingRows[0].id;
+          const updateBody = { ...payload };
+          delete updateBody.user_id;
+          const updRes = await supabaseAdmin.from("payments").update(updateBody).eq("id", primaryId).select();
+          if (!updRes.error && existingRows.length > 1) {
+            const extraIds = existingRows.slice(1).map((r) => r.id).filter(Boolean);
+            if (extraIds.length > 0) {
+              await supabaseAdmin.from("payments").delete().in("id", extraIds);
+            }
+          }
+          return updRes;
+        }
+        return supabaseAdmin.from("payments").insert([payload]).select();
+      };
+
+      const workingPayload = { ...candidatePayload };
+      let result: any = null;
+      for (let attempt = 0; attempt <= OPTIONAL_PAYMENT_COLS.length + 1; attempt++) {
+        result = await executePaymentMutation(workingPayload);
+        if (!result.error) break;
+
+        const code = String(result.error?.code || "");
+        const msg = String(result.error?.message || "").toLowerCase();
+        const isMissingCol =
+          code === "PGRST204" ||
+          code === "42703" ||
+          msg.includes("column") ||
+          msg.includes("schema cache");
+
+        if (!isMissingCol) break;
+
+        const offending = extractMissingColumnName(result.error);
+        if (offending && offending in workingPayload && offending !== "user_id" && offending !== "item_name" && offending !== "status") {
+          delete workingPayload[offending];
+          continue;
+        }
+
+        const nextOptional = OPTIONAL_PAYMENT_COLS.find((col) => col in workingPayload);
+        if (!nextOptional) break;
+        delete workingPayload[nextOptional];
+      }
+
+      if (result?.error) {
+        const errCode = String(result.error?.code || "");
+        const errMsg = String(result.error?.message || "");
+        if (errCode === "42501" || errMsg.toLowerCase().includes("row-level security")) {
+          return res.status(403).json({
+            error: "Permiso denegado por RLS en tabla payments. Configura SUPABASE_SERVICE_ROLE_KEY en Vercel o actualiza las políticas RLS de staff.",
+          });
+        }
+        throw result.error;
+      }
+
+      const savedRow = Array.isArray(result?.data) ? result.data[0] || null : null;
+
+      let studentPaymentsList: any[] | null = null;
+      try {
+        const { data: listRows, error: listErr } = await supabaseAdmin
+          .from("payments")
+          .select("*")
+          .eq("user_id", targetUserId);
+        if (!listErr && Array.isArray(listRows)) {
+          studentPaymentsList = listRows;
+        }
+      } catch {
+        // Opcional: el cliente mantiene respaldo local si falla lectura
+      }
 
       await recordSensitiveAuditEvent(routeDeps, req, {
         category: "payments",
         action: "student_payment_updated",
         entity_type: "payment",
-        entity_id: result.data?.[0]?.id ? String(result.data[0].id) : null,
+        entity_id: savedRow?.id ? String(savedRow.id) : null,
         target_user_id: targetUserId,
-        summary: `Pago "${cleanItem}" actualizado a estado "${cleanStatus}" ($${(Number(amount) || defaultAmount).toLocaleString("es-CL")} CLP).`,
+        summary: `Pago "${cleanItem}" actualizado a estado "${cleanStatus}" ($${resolvedAmount.toLocaleString("es-CL")} CLP).`,
         details: {
           item_name: cleanItem,
           status: cleanStatus,
-          amount_clp: Number(amount) || defaultAmount,
-          category: category || "Mensualidad",
-          academic_year: academic_year ?? null,
+          amount_clp: resolvedAmount,
+          category: cleanCategory,
+          academic_year: cleanAcademicYear,
         },
       });
 
-      res.json({ success: true, data: result.data?.[0] || null });
+      res.json({ success: true, data: savedRow, payments: studentPaymentsList });
     } catch (error: any) {
       console.error("Error actualizando pago en staff API:", error);
       res.status(500).json({ error: error?.message || "No se pudo actualizar el pago." });
@@ -2014,7 +2159,7 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
         return res.status(400).json({ error: "Debes registrar tu firma electrónica válida para enviar la postulación." });
       }
 
-      if (!getSupabaseUrl() || (!hasSupabaseAdminConfig() && !process.env.VITE_SUPABASE_ANON_KEY?.trim())) {
+      if (!getSupabaseUrl() || (!hasSupabaseAdminConfig() && !getSupabaseAnonKey())) {
         return res.status(503).json({
           error: "El sistema de postulación en línea aún no tiene configurada la conexión a base de datos."
         });
@@ -5271,6 +5416,7 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
         maintenance_message: currentLoaded.settings.maintenance_message || DEFAULT_INSTITUTIONAL_SETTINGS.maintenance_message,
         maintenance_verse: currentLoaded.settings.maintenance_verse || DEFAULT_INSTITUTIONAL_SETTINGS.maintenance_verse,
         annual_rotation_schedule: currentLoaded.settings.annual_rotation_schedule ?? null,
+        site_cms_config: currentLoaded.settings.site_cms_config ?? null,
         updated_at: new Date().toISOString(),
       };
 
@@ -5359,6 +5505,10 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
           typeof data?.maintenance_verse === "string" && data.maintenance_verse.trim()
             ? data.maintenance_verse
             : nextRow.maintenance_verse,
+        site_cms_config:
+          data && Object.prototype.hasOwnProperty.call(data, "site_cms_config")
+            ? data.site_cms_config ?? null
+            : nextRow.site_cms_config ?? null,
       } as InstitutionalSettingsServer;
 
       institutionalSettingsCache = {
@@ -5540,8 +5690,9 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
     if (!COMMUNITY_STORAGE_BUCKETS.has(bucket)) return null;
     if (!rawPath || rawPath.includes("..") || rawPath.includes("\\")) return null;
     const normalized = path.posix.normalize(rawPath).replace(/^\/+/, "");
-    const requiredPrefix = `community/${expectedChannelKey}/`;
-    if (!normalized.startsWith(requiredPrefix)) return null;
+    const serverPrefix = `community/${expectedChannelKey}/`;
+    const userScopedPattern = new RegExp(`^[0-9a-f-]{36}/community/${expectedChannelKey.replace(/[^a-z0-9_]/gi, "")}/`, "i");
+    if (!normalized.startsWith(serverPrefix) && !userScopedPattern.test(normalized)) return null;
     return { bucket, storagePath: normalized };
   }
 
@@ -6909,6 +7060,10 @@ export async function createExpressApp(options: { mountStaticAndVite?: boolean }
   // --- VITE MIDDLEWARE / ESTÁTICOS (solo en servidor Node tradicional; Vercel sirve dist/ desde CDN) ---
   if (mountStaticAndVite && !process.env.VERCEL && !process.env.VERCEL_ENV) {
     if (process.env.NODE_ENV !== "production") {
+      // tsx define globalThis.__dirname = '.' en ESM, lo que rompe createRequire(__dirname) en plugins ESM como vite-plugin-pwa
+      if (typeof (globalThis as any).__dirname === "string" && !path.isAbsolute((globalThis as any).__dirname)) {
+        delete (globalThis as any).__dirname;
+      }
       const vitePkg = "vite";
       const { createServer: createViteServer } = await import(vitePkg);
       const vite = await createViteServer({

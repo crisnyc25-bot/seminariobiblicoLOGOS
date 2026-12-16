@@ -5,7 +5,9 @@ import InstitutionalBanner, { SblCrestBadge, SblWatermarkBackground, SBL_CREST_L
 import AdmissionModal from './AdmissionModal';
 import { CookieConsentBanner, LegalDocumentsModal } from './CookieConsentAndLegal';
 import { OfflineIndicator } from './PWAInstallButton';
-import { loadInstitutionalSettings, useInstitutionalSettings } from '../services/settingsService';
+import { loadInstitutionalSettings, useInstitutionalSettings, useSiteCmsConfig, buildWhatsappHref } from '../services/settingsService';
+import { interpolateCmsTokens, sanitizeSafeHref } from '../services/cmsDefaults';
+import CmsCustomBlocks from './CmsCustomBlocks';
 import SettingsHubButton from './SettingsHubButton';
 import { ThemeMode } from '../services/themeService';
 import { PORTAL_VERSION } from '../config/academic';
@@ -341,7 +343,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [selectedCycleId, setSelectedCycleId] = useState<string>('ciclo-1');
   const [showAllCurriculumCycles, setShowAllCurriculumCycles] = useState(false);
-  const [activeCampusTab, setActiveCampusTab] = useState<CampusFeatureTab['id']>('classes');
+  const [activeCampusTab, setActiveCampusTab] = useState<string>('classes');
 
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
@@ -355,6 +357,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
   const [isGeneratingCurriculumPdf, setIsGeneratingCurriculumPdf] = useState(false);
   const instSettings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
 
   const modalContainerRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -372,47 +375,30 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
     }).format(amount);
   };
 
-  const faqItems = [
-    {
-      question: '¿Cómo funcionan las clases en línea y qué horario tienen?',
-      answer:
-        'Las clases se imparten 100% en vivo mediante Zoom los días lunes, de 20:00 a 21:30 horas. Cada módulo dura 8 semanas contínuas para profundizar en una asignatura con orden, y las grabaciones quedan disponibles en el Portal de Alumnos.',
-    },
-    {
-      question: '¿Qué edad mínima y requisitos necesito para postular?',
-      answer:
-        'La edad mínima para ingresar es de 16 años y solo se requiere contar con conexión a internet. No es necesaria formación teológica previa para comenzar desde 1° Año; puedes postular desde «Postular en Línea» y consultar tu estado con tu RUT y correo.',
-    },
-    {
-      question: '¿Cómo es la evaluación y el acompañamiento de los profesores?',
-      answer:
-        'Según la naturaleza de cada módulo, se realizan trabajos o evaluaciones específicas, o bien el desarrollo y la evaluación tienen lugar durante las clases. Además, contamos con contacto directo con los profesores y acompañamiento pastoral cercano a lo largo del proceso.',
-    },
-    {
-      question: '¿Qué ocurre si falto a una clase en vivo?',
-      answer:
-        'Los alumnos pueden justificar sus inasistencias directamente desde el Portal de Alumnos y revisar la grabación completa de la sesión para mantenerse al día con la asignatura.',
-    },
-    {
-      question: '¿Se pueden convalidar ramos de otro instituto o seminario?',
-      answer:
-        'Sí. Un alumno que provenga de otro instituto o seminario puede convalidar ramos presentando un certificado oficial que acredite las materias cursadas.',
-    },
-    {
-      question: '¿Cuáles son los aranceles vigentes, el medio de pago y si existen becas?',
-      answer: `Para el ciclo académico ${instSettings.academic_year || currentYear}, la matrícula anual vigente es de ${formatCLP(instSettings.enrollment_fee_clp)} y la mensualidad regular es de ${formatCLP(instSettings.monthly_fee_clp)} (${instSettings.billing_months_label || 'Marzo a Diciembre'}). No existen costos adicionales fuera de los publicados. El medio de pago es transferencia electrónica y no existen becas, ya que el valor es accesible para que todos puedan estudiar.`,
-    },
-    {
-      question: '¿Cuánto dura el programa y qué validez tienen los títulos o certificados?',
-      answer:
-        'El plan de estudios completo comprende 6 años en 3 ciclos bianuales (24 módulos): Ciclo 1 Estudios Bíblicos (Años 1 y 2), Ciclo 2 Estudios Teológicos (Años 3 y 4) y Ciclo 3 Bachiller en Biblia y Teología (Años 5 y 6). Los títulos otorgados tienen validez interna ministerial, ya que en Chile no existe normativa estatal que regule los estudios bíblicos.',
-    },
-    {
-      question: '¿Cuál es la diferencia entre Alumno Regular y Alumno Oyente / Libre?',
-      answer:
-        'El Alumno Regular cursa el programa con evaluaciones, registro de asistencia, calificaciones y certificación interna progresiva. El Alumno Oyente / Libre participa de las clases y recursos sin evaluaciones calificadas ni obligaciones arancelarias.',
-    },
-  ];
+  const tokenVars = {
+    academicYear: instSettings.academic_year || currentYear,
+    enrollmentFee: formatCLP(instSettings.enrollment_fee_clp),
+    monthlyFee: formatCLP(instSettings.monthly_fee_clp),
+    billingMonths: instSettings.billing_months_label || 'Marzo a Diciembre',
+  };
+  const supportEmail = instSettings.treasury_email || 'seminariobiblicop@gmail.com';
+  const supportWhatsapp = instSettings.treasury_whatsapp || '+56 9 7176 5198';
+  const supportWhatsappHref = buildWhatsappHref(supportWhatsapp);
+
+  const visibleNavLinks = (cms.brand.footerNavLinks || []).filter((link) => link.visible !== false);
+  const vis = cms.landing.sectionVisibility;
+  const curriculumCycles = cms.landing.curriculum?.cycles?.length ? cms.landing.curriculum.cycles : CURRICULUM_CYCLES;
+  const foundersList = cms.landing.team?.members?.length ? cms.landing.team.members : FOUNDERS;
+  const authorizedTestimonials = (cms.landing.team?.testimonials || VERIFIED_TESTIMONIALS).filter((t) => t.authorized);
+  const historyMilestones = cms.landing.history?.milestones?.length ? cms.landing.history.milestones : HISTORY_MILESTONES;
+  const pillarsList = cms.landing.identity?.pillars?.length ? cms.landing.identity.pillars : PILLARS;
+  const campusTabs = cms.landing.campus?.tabs?.length ? cms.landing.campus.tabs : CAMPUS_PREVIEW_TABS;
+  const methodologySteps = cms.landing.methodology?.steps?.length ? cms.landing.methodology.steps : METHODOLOGY_STEPS;
+  const faqItems = (cms.landing.faq?.items || []).map((item) => ({
+    ...item,
+    question: interpolateCmsTokens(item.question, tokenVars),
+    answer: interpolateCmsTokens(item.answer, tokenVars),
+  }));
 
   const handleDownloadCurriculumPdf = async () => {
     if (isGeneratingCurriculumPdf) return;
@@ -451,18 +437,18 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
       doc.setTextColor(255, 255, 255);
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(17);
-      doc.text('SEMINARIO BÍBLICO LOGOS', 44, 15);
+      doc.text((cms.brand.institutionName || 'SEMINARIO BÍBLICO LOGOS').toUpperCase(), 44, 15);
 
       doc.setTextColor(250, 208, 44);
       doc.setFont('helvetica', 'italic');
       doc.setFontSize(10);
-      doc.text('“La Palabra a las personas, las personas al mundo”', 44, 22);
+      doc.text(`“${cms.brand.slogan || 'La Palabra a las personas, las personas al mundo'}”`, 44, 22);
 
       doc.setTextColor(215, 232, 245);
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9.5);
       doc.text(
-        `Malla Curricular Oficial · 6 Años · 3 Ciclos · 24 Módulos · Ciclo ${instSettings.academic_year || currentYear}`,
+        `Malla Curricular Oficial · ${curriculumCycles.length} Ciclos · Ciclo ${instSettings.academic_year || currentYear}`,
         44,
         29
       );
@@ -488,7 +474,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
       );
 
       const tableRows: string[][] = [];
-      for (const cycle of CURRICULUM_CYCLES) {
+      for (const cycle of curriculumCycles) {
         for (const yg of cycle.subjectsByYear) {
           yg.subjects.forEach((subject, idx) => {
             tableRows.push([
@@ -533,7 +519,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
         doc.setFontSize(8.5);
         doc.setTextColor(71, 85, 105);
         doc.text(
-          'Contacto Secretaría Académica: seminariobiblicop@gmail.com · WhatsApp +56 9 7176 5198 · Fundado en 2020',
+          `Contacto Secretaría Académica: ${supportEmail} · WhatsApp ${supportWhatsapp} · Fundado en ${cms.brand.foundedYearLabel || '2020'}`,
           14,
           finalY
         );
@@ -746,7 +732,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
     }
   };
 
-  const currentCycle = CURRICULUM_CYCLES.find((c) => c.id === selectedCycleId) || CURRICULUM_CYCLES[0];
+  const currentCycle = curriculumCycles.find((c) => c.id === selectedCycleId) || curriculumCycles[0];
 
   return (
     <div className="min-h-screen sbl-page-shell flex flex-col justify-between antialiased selection:bg-[#fad02c] selection:text-[#040c18] relative overflow-x-clip">
@@ -812,58 +798,25 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             />
             <div className="leading-tight min-w-0 flex-1">
               <span className="block font-extrabold text-[13px] sm:text-base text-slate-900 dark:text-white tracking-tight truncate">
-                Seminario Bíblico Logos
+                {cms.brand.institutionName || 'Seminario Bíblico Logos'}
               </span>
               <span className="hidden sm:block text-[11px] font-semibold text-slate-600 dark:text-slate-300 truncate">
-                Formación Bíblica y Teológica Online
+                {cms.brand.headerTopSubtitle || 'Formación Bíblica y Teológica Online'}
               </span>
             </div>
           </a>
 
           {/* Navegación Desktop (una sola línea, concisa y sin cajas) */}
           <nav aria-label="Navegación principal institucional" className="hidden lg:flex items-center gap-1 xl:gap-2">
-            <a
-              href="#historia"
-              className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
-            >
-              Historia
-            </a>
-            <a
-              href="#quienes-somos"
-              className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
-            >
-              Identidad
-            </a>
-            <a
-              href="#campus-virtual"
-              className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
-            >
-              Campus
-            </a>
-            <a
-              href="#formacion"
-              className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
-            >
-              Malla
-            </a>
-            <a
-              href="#metodologia"
-              className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
-            >
-              Metodología
-            </a>
-            <a
-              href="#horarios-aranceles"
-              className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
-            >
-              Aranceles
-            </a>
-            <a
-              href="#comunidad-docente"
-              className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
-            >
-              Fundadores
-            </a>
+            {visibleNavLinks.slice(0, 7).map((link) => (
+              <a
+                key={link.id}
+                href={sanitizeSafeHref(link.href, '#')}
+                className="whitespace-nowrap shrink-0 px-2.5 py-2 text-xs xl:text-sm font-bold text-slate-700 dark:text-slate-200 hover:text-[#0a3352] dark:hover:text-[#fad02c] transition-colors sbl-focus-ring"
+              >
+                {link.label}
+              </a>
+            ))}
           </nav>
 
           {/* Acciones (limpias y concentradas) */}
@@ -920,78 +873,17 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             id="mobile-navigation-menu"
             className="lg:hidden sbl-glass-strong border-t border-slate-300/60 dark:border-sky-200/12 px-4 py-4 space-y-1.5 animate-fade-in"
           >
-            <a
-              href="#historia"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-landmark text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Historia y Fundación
-            </a>
-            <a
-              href="#quienes-somos"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-compass text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Identidad y Pilares
-            </a>
-            <a
-              href="#campus-virtual"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-laptop text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Campus Virtual por dentro
-            </a>
-            <a
-              href="#formacion"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-book-bible text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Malla Curricular
-            </a>
-            <a
-              href="#metodologia"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-chalkboard-user text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Metodología
-            </a>
-            <a
-              href="#horarios-aranceles"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-clock text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Horarios y Aranceles
-            </a>
-            <a
-              href="#comunidad-docente"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-users text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Dirección y Comunidad
-            </a>
-            <a
-              href="#faq"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-circle-question text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Preguntas Frecuentes
-            </a>
-            <a
-              href="#inscripcion"
-              onClick={() => setMobileMenuOpen(false)}
-              className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
-            >
-              <i className="fa-solid fa-envelope text-cyan-700 dark:text-[#fad02c] mr-2.5 w-5" aria-hidden="true"></i>
-              Inscripción
-            </a>
+            {visibleNavLinks.map((link) => (
+              <a
+                key={link.id}
+                href={sanitizeSafeHref(link.href, '#')}
+                onClick={() => setMobileMenuOpen(false)}
+                className="block px-4 py-3 rounded-xl font-bold text-sm text-slate-800 dark:text-slate-100 hover:bg-cyan-500/10 transition-colors"
+              >
+                <i className="fa-solid fa-chevron-right text-cyan-700 dark:text-[#fad02c] mr-2.5 text-[11px]" aria-hidden="true"></i>
+                {link.label}
+              </a>
+            ))}
           </div>
         )}
       </header>
@@ -1028,7 +920,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             {/* Columna Izquierda: Tipografía Editorial + Lema + CTA #1 */}
             <div className="lg:col-span-6 space-y-6 text-left">
               <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-                Formación Bíblica y Teológica · Fundado en 2020
+                {cms.landing.hero.eyebrow}
               </p>
 
               <h1
@@ -1036,21 +928,21 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 className="text-4xl sm:text-5xl xl:text-[3.5rem] font-extrabold text-slate-900 dark:text-white tracking-tight leading-[1.08]"
                 style={{ textWrap: 'balance' }}
               >
-                Seminario Bíblico{' '}
+                {cms.landing.hero.titlePrefix}{' '}
                 <span className="bg-gradient-to-r from-[#0a3352] via-cyan-700 to-blue-700 dark:from-[#fad02c] dark:via-sky-300 dark:to-cyan-300 bg-clip-text text-transparent">
-                  Logos
+                  {cms.landing.hero.titleHighlight}
                 </span>
               </h1>
 
               {/* Bloque de Lema en Tipografía Serif sobre líneas editoriales */}
               <blockquote className="py-3.5 border-y border-cyan-600/25 dark:border-sky-300/20">
                 <p className="font-serif text-lg sm:text-2xl font-semibold italic text-slate-900 dark:text-[#fad02c] leading-snug">
-                  “La Palabra a las personas, las personas al mundo”
+                  “{cms.landing.hero.slogan}”
                 </p>
               </blockquote>
 
               <p className="text-base sm:text-lg text-slate-700 dark:text-slate-200 leading-relaxed font-normal max-w-2xl">
-                Una comunidad de formación cristocéntrica que prepara a creyentes y líderes para servir fielmente en sus iglesias locales, mediante enseñanza bíblica ordenada, contacto directo con sus profesores y acompañamiento pastoral cercano.
+                {cms.landing.hero.description}
               </p>
 
               {/* CTAs principales (CTA #1 de la página) */}
@@ -1065,7 +957,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                     className="h-11 px-5 rounded-xl bg-[#0a3352] hover:bg-[#0d4168] dark:bg-[#fad02c] dark:hover:bg-[#ffe066] text-white dark:text-[#040c18] font-extrabold text-sm shadow-md hover:shadow-lg transition-all inline-flex items-center justify-center gap-2 cursor-pointer sbl-focus-ring whitespace-nowrap shrink-0"
                   >
                     <i className="fa-solid fa-user-plus text-xs" aria-hidden="true"></i>
-                    <span>Postular en Línea</span>
+                    <span>{cms.landing.hero.ctaApplyLabel}</span>
                   </button>
                 )}
 
@@ -1082,44 +974,28 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                     className={`fa-solid ${isAuthenticatedPreview ? 'fa-arrow-left' : 'fa-right-to-bracket'} text-xs`}
                     aria-hidden="true"
                   ></i>
-                  <span>{isAuthenticatedPreview ? 'Volver a mi Portal' : 'Ingresar al Portal'}</span>
+                  <span>{isAuthenticatedPreview ? cms.landing.hero.ctaReturnLabel : cms.landing.hero.ctaLoginLabel}</span>
                 </button>
               </div>
 
               {/* Barra Tipográfica de Cifras Clave (sin pills) */}
               <dl className="pt-6 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4 border-t border-slate-300/60 dark:border-sky-200/12">
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                    Plan Curricular
-                  </dt>
-                  <dd className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white sbl-tabular mt-0.5">
-                    6 Años · 3 Ciclos
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                    Malla Completa
-                  </dt>
-                  <dd className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white sbl-tabular mt-0.5">
-                    24 Módulos
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                    Clases en Vivo
-                  </dt>
-                  <dd className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white sbl-tabular mt-0.5">
-                    Lunes · 20:00 hrs
-                  </dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                    Modalidad
-                  </dt>
-                  <dd className="text-lg sm:text-xl font-extrabold text-cyan-800 dark:text-[#fad02c] mt-0.5">
-                    100% Online · Zoom
-                  </dd>
-                </div>
+                {(cms.landing.hero.metrics || []).map((metric, idx, arr) => (
+                  <div key={metric.id || idx}>
+                    <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                      {metric.label}
+                    </dt>
+                    <dd
+                      className={`text-lg sm:text-xl font-extrabold sbl-tabular mt-0.5 ${
+                        idx === arr.length - 1
+                          ? 'text-cyan-800 dark:text-[#fad02c]'
+                          : 'text-slate-900 dark:text-white'
+                      }`}
+                    >
+                      {metric.value}
+                    </dd>
+                  </div>
+                ))}
               </dl>
             </div>
 
@@ -1128,7 +1004,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
               <div className="sbl-glass-strong rounded-3xl p-2 sm:p-3 relative overflow-hidden group shadow-2xl">
                 <div className="rounded-2xl overflow-hidden relative min-h-[380px] sm:min-h-[450px] lg:h-[520px] bg-[#041020] flex flex-col justify-between p-5 sm:p-6">
                   <img
-                    src="/assets/aistudio/1796500173940_cfee6714.jpg"
+                    src={sanitizeSafeHref(cms.landing.hero.imageUrl, '/assets/aistudio/1796500173940_cfee6714.jpg')}
                     alt="Estudiante participando en clase bíblica en vivo de Seminario Bíblico Logos con Biblia y apuntes"
                     referrerPolicy="no-referrer"
                     className="absolute inset-0 w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-700"
@@ -1153,6 +1029,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
         {/* ======================================================================= */}
         {/* 3. NUESTRA HISTORIA Y CAMINO (LIENZO ABIERTO EDITORIAL, 2020 — 2027)    */}
         {/* ======================================================================= */}
+        {vis.historia !== false && (
         <section
           id="historia"
           aria-labelledby="historia-title"
@@ -1163,7 +1040,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             <div className="lg:col-span-5 lg:sticky lg:top-28 space-y-5">
               <div className="sbl-photo-frame aspect-[4/5] max-h-[460px] w-full">
                 <img
-                  src="/assets/aistudio/1796491287650_5c089af5.jpg"
+                  src={sanitizeSafeHref(cms.landing.history.photoUrl, '/assets/aistudio/1796491287650_5c089af5.jpg')}
                   alt="Insignia oficial del Seminario Bíblico Logos con lema Verbum Hominibus, Homines Mundo"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-center"
@@ -1175,16 +1052,16 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 />
                 <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 space-y-1.5">
                   <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#fad02c]">
-                    Emblema Institucional · Mayo 2020
+                    {cms.landing.history.photoCaptionEyebrow}
                   </p>
                   <p className="font-serif italic text-sm sm:text-base text-white leading-snug">
-                    Verbum Hominibus, Homines Mundo
+                    {cms.landing.history.photoCaptionText}
                   </p>
                 </div>
               </div>
 
               <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 leading-relaxed pl-1">
-                Nacido en tiempos de pandemia para sostener a hermanos de distintas congregaciones en el estudio profundo y ordenado de la Palabra.
+                {cms.landing.history.sideSummary}
               </p>
             </div>
 
@@ -1192,28 +1069,28 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             <div className="lg:col-span-7 space-y-8">
               <div className="space-y-4">
                 <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-                  Nuestra Historia
+                  {cms.landing.history.eyebrow}
                 </p>
                 <h2
                   id="historia-title"
                   className="text-2xl sm:text-3xl lg:text-4xl font-extrabold sbl-section-heading leading-tight"
                 >
-                  Una obra iniciada en mayo de 2020 para servir a las iglesias
+                  {cms.landing.history.title}
                 </h2>
                 <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
-                  En medio de la pandemia, el Seminario Bíblico Logos fue{' '}
+                  {cms.landing.history.leadText}{' '}
                   <strong className="text-slate-900 dark:text-white">
-                    fundado en mayo de 2020 por la Dra. Estrella Solorza, Marco Montero y el Pastor Cristóbal Yévenes
+                    {cms.landing.history.leadHighlightText}
                   </strong>
-                  . Desde su primera clase reunió a miembros de distintas iglesias con una convicción sencilla y firme: capacitar creyentes y líderes para servir mejor en sus propias comunidades locales.
+                  . {cms.landing.history.leadTailText}
                 </p>
               </div>
 
               {/* Línea de tiempo editorial abierta (sin cajas pesadas repetidas) */}
               <ol className="relative space-y-6 pl-7 before:content-[''] before:absolute before:left-[9px] before:top-2 before:bottom-2 before:w-px before:bg-gradient-to-b before:from-cyan-600/65 before:via-sky-500/45 to-[#fad02c]/70">
-                {HISTORY_MILESTONES.map((milestone) => (
+                {historyMilestones.map((milestone, mIdx) => (
                   <li
-                    key={milestone.year}
+                    key={(milestone as any).id || `${milestone.year}-${mIdx}`}
                     className="relative pb-6 border-b border-slate-300/45 dark:border-sky-200/10 last:border-b-0 last:pb-0"
                   >
                     <span
@@ -1248,10 +1125,12 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             </div>
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 4. IDENTIDAD: POR QUÉ EXISTE SBL, SERVICIO, VISIÓN, MISIÓN Y PILARES    */}
         {/* ======================================================================= */}
+        {vis.identidad !== false && (
         <section
           id="quienes-somos"
           aria-labelledby="quienes-somos-title"
@@ -1261,19 +1140,19 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-end mb-12 sm:mb-14">
             <div className="lg:col-span-7 space-y-3">
               <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-                Identidad y Vocación
+                {cms.landing.identity.eyebrow}
               </p>
               <h2
                 id="quienes-somos-title"
                 className="text-3xl sm:text-4xl lg:text-[2.75rem] font-extrabold sbl-section-heading leading-[1.12]"
               >
-                Formación para servir a Dios y al prójimo
+                {cms.landing.identity.title}
               </h2>
             </div>
 
             <div className="lg:col-span-5">
               <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
-                Existimos para acompañar a creyentes, servidores y líderes de habla hispana que desean profundizar en las Sagradas Escrituras sin desconectarse de la vida diaria y ministerial de su iglesia local.
+                {cms.landing.identity.intro}
               </p>
             </div>
           </div>
@@ -1283,37 +1162,37 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             <div className="lg:col-span-6 sbl-panel p-6 sm:p-8 rounded-3xl space-y-4">
               <div className="flex items-center justify-between border-b border-slate-300/50 dark:border-sky-200/10 pb-3.5">
                 <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                  Nuestra Visión
+                  {cms.landing.identity.visionTitle}
                 </h3>
                 <span className="font-mono text-[11px] font-bold uppercase tracking-widest text-cyan-800 dark:text-[#fad02c]">
-                  Horizonte
+                  {cms.landing.identity.visionBadge}
                 </span>
               </div>
               <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
-                Ser una institución cristocéntrica, abierta a toda la Iglesia de Cristo, que entregue una enseñanza bíblica accesible, contínua, integral y de excelencia.
+                {cms.landing.identity.visionText}
               </p>
             </div>
 
             <div className="lg:col-span-6 sbl-panel p-6 sm:p-8 rounded-3xl space-y-4">
               <div className="flex items-center justify-between border-b border-slate-300/50 dark:border-sky-200/10 pb-3.5">
                 <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white tracking-tight">
-                  Nuestra Misión
+                  {cms.landing.identity.missionTitle}
                 </h3>
                 <span className="font-mono text-[11px] font-bold uppercase tracking-widest text-cyan-800 dark:text-[#fad02c]">
-                  Propósito
+                  {cms.landing.identity.missionBadge}
                 </span>
               </div>
               <p className="text-sm sm:text-base text-slate-700 dark:text-slate-200 leading-relaxed">
-                Ofrecer un espacio de aprendizaje y formación cristiana que favorezca el desarrollo personal, espiritual y ministerial, mediante una relación cercana entre docentes y estudiantes para edificar el servicio en la iglesia local.
+                {cms.landing.identity.missionText}
               </p>
             </div>
           </div>
 
           {/* 4 Pilares arquitectónicos abiertos (filete superior, sin tarjetas repetitivas) */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-8 pt-2">
-            {PILLARS.map((pillar) => (
+            {pillarsList.map((pillar, pIdx) => (
               <div
-                key={pillar.num}
+                key={(pillar as any).id || `${pillar.num}-${pIdx}`}
                 className="border-t-2 border-slate-300/80 dark:border-sky-200/20 pt-5 space-y-3"
               >
                 <div className="flex items-center justify-between">
@@ -1335,10 +1214,12 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             ))}
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 4A. BANDA INSTITUCIONAL DE CONTRASTE (RUPTURA VISUAL DEL SCROLL)        */}
         {/* ======================================================================= */}
+        {vis.bandaContraste !== false && (
         <section aria-label="Propósito institucional" className="py-6 sm:py-8">
           <div className="sbl-band-dark relative overflow-hidden border-y border-sky-200/15">
             <img
@@ -1358,39 +1239,41 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 />
                 <div className="space-y-2">
                   <p className="text-[11px] font-extrabold uppercase tracking-[0.22em] text-cyan-300">
-                    Compromiso Formativo
+                    {cms.landing.identity.contrastBand.eyebrow}
                   </p>
                   <p className="font-serif italic text-xl sm:text-2xl lg:text-3xl text-[#fad02c] leading-snug">
-                    “La Palabra a las personas, las personas al mundo”
+                    “{cms.landing.identity.contrastBand.quote}”
                   </p>
                 </div>
               </div>
 
               <dl className="lg:col-span-5 grid grid-cols-2 gap-4 sm:gap-5 border-t lg:border-t-0 lg:border-l border-white/15 pt-6 lg:pt-0 lg:pl-8">
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-sky-200/80">Alcance</dt>
-                  <dd className="text-base sm:text-lg font-extrabold text-white mt-0.5">Toda la Iglesia</dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-sky-200/80">Enseñanza</dt>
-                  <dd className="text-base sm:text-lg font-extrabold text-white mt-0.5">Bíblica y Cristocéntrica</dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-sky-200/80">Acompañamiento</dt>
-                  <dd className="text-base sm:text-lg font-extrabold text-[#fad02c] mt-0.5">Docente y Pastoral</dd>
-                </div>
-                <div>
-                  <dt className="text-[11px] font-bold uppercase tracking-wider text-sky-200/80">Acceso</dt>
-                  <dd className="text-base sm:text-lg font-extrabold text-cyan-300 mt-0.5">Portal Web y App</dd>
-                </div>
+                {(cms.landing.identity.contrastBand.metrics || []).map((metric, idx) => (
+                  <div key={metric.id || idx}>
+                    <dt className="text-[11px] font-bold uppercase tracking-wider text-sky-200/80">{metric.label}</dt>
+                    <dd
+                      className={`text-base sm:text-lg font-extrabold mt-0.5 ${
+                        idx === 2
+                          ? 'text-[#fad02c]'
+                          : idx === 3
+                            ? 'text-cyan-300'
+                            : 'text-white'
+                      }`}
+                    >
+                      {metric.value}
+                    </dd>
+                  </div>
+                ))}
               </dl>
             </div>
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 4B. CONOCE TU CAMPUS VIRTUAL POR DENTRO (SHOWCASE INTERACTIVO)          */}
         {/* ======================================================================= */}
+        {vis.campus !== false && (
         <section
           id="campus-virtual"
           aria-labelledby="campus-virtual-title"
@@ -1398,16 +1281,16 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
         >
           <div className="max-w-3xl space-y-3 mb-10 sm:mb-12">
             <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-              Plataforma Académica SBL
+              {cms.landing.campus.eyebrow}
             </p>
             <h2
               id="campus-virtual-title"
               className="text-2xl sm:text-3xl lg:text-4xl font-extrabold sbl-section-heading"
             >
-              Conoce tu Campus Virtual por dentro
+              {cms.landing.campus.title}
             </h2>
             <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
-              Estudia desde el computador o desde tu teléfono con herramientas integradas para la lectura bíblica, el seguimiento de clases y la vida comunitaria.
+              {cms.landing.campus.description}
             </p>
           </div>
 
@@ -1416,7 +1299,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             <div className="lg:col-span-5">
               <div className="sbl-photo-frame h-full min-h-[420px] sm:min-h-[500px]">
                 <img
-                  src="/assets/aistudio/1796491626382_4bf78c64.jpg"
+                  src={sanitizeSafeHref(cms.landing.campus.photoUrl, '/assets/aistudio/1796491626382_4bf78c64.jpg')}
                   alt="Vista real del Portal Académico y Biblia Online de Estudio del Seminario Bíblico Logos en teléfono móvil"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-center"
@@ -1428,10 +1311,10 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 />
                 <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 space-y-1">
                   <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#fad02c]">
-                    Aplicación Web Instalable (PWA)
+                    {cms.landing.campus.photoKicker}
                   </p>
                   <p className="text-sm sm:text-base font-extrabold text-white leading-snug">
-                    Tu seminario siempre a mano en computador y móvil
+                    {cms.landing.campus.photoCaption}
                   </p>
                 </div>
               </div>
@@ -1442,8 +1325,8 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
               <div className="space-y-6">
                 {/* Pestañas de herramientas reales */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2" role="tablist" aria-label="Herramientas del Campus Virtual">
-                  {CAMPUS_PREVIEW_TABS.map((tab) => {
-                    const isActive = activeCampusTab === tab.id;
+                  {campusTabs.map((tab) => {
+                    const isActive = activeCampusTab === tab.id || (!campusTabs.some((t) => t.id === activeCampusTab) && campusTabs[0]?.id === tab.id);
                     return (
                       <button
                         key={tab.id}
@@ -1467,7 +1350,8 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 {/* Contenido dinámico de la herramienta seleccionada */}
                 {(() => {
                   const selectedTool =
-                    CAMPUS_PREVIEW_TABS.find((t) => t.id === activeCampusTab) || CAMPUS_PREVIEW_TABS[0];
+                    campusTabs.find((t) => t.id === activeCampusTab) || campusTabs[0];
+                  if (!selectedTool) return null;
                   return (
                     <div className="space-y-5 animate-fade-in">
                       <div className="space-y-2">
@@ -1490,7 +1374,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                               <i className={`fa-solid ${selectedTool.icon}`} aria-hidden="true"></i>
                             </div>
                             <span className="text-xs sm:text-sm font-extrabold truncate">
-                              Portal SBL · {selectedTool.label}
+                              Portal {cms.brand.institutionShortName || 'SBL'} · {selectedTool.label}
                             </span>
                           </div>
                           <span className="font-mono text-[11px] text-sky-200/85 sbl-tabular shrink-0">
@@ -1499,8 +1383,8 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                         </div>
 
                         <ul className="space-y-2.5">
-                          {selectedTool.highlights.map((item) => (
-                            <li key={item} className="flex items-start gap-2.5 text-xs sm:text-sm text-sky-50/95">
+                          {(selectedTool.highlights || []).map((item, idx) => (
+                            <li key={`${item}-${idx}`} className="flex items-start gap-2.5 text-xs sm:text-sm text-sky-50/95">
                               <i className="fa-solid fa-circle-check text-[#fad02c] mt-0.5 shrink-0" aria-hidden="true"></i>
                               <span>{item}</span>
                             </li>
@@ -1514,23 +1398,25 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
 
               <div className="pt-4 border-t border-slate-300/60 dark:border-sky-200/12 flex flex-wrap items-center justify-between gap-3">
                 <p className="text-xs text-slate-600 dark:text-slate-300 font-medium">
-                  Disponible para todos los alumnos matriculados desde su primer día de clases.
+                  {cms.landing.campus.footerNote}
                 </p>
                 <a
                   href="#formacion"
                   className="text-xs font-extrabold text-cyan-800 dark:text-[#fad02c] hover:underline inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 sbl-focus-ring"
                 >
-                  <span>Explorar malla y módulos</span>
+                  <span>{cms.landing.campus.footerLinkLabel}</span>
                   <i className="fa-solid fa-arrow-down text-[11px]" aria-hidden="true"></i>
                 </a>
               </div>
             </div>
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 5. RUTA FORMATIVA DIDÁCTICA (6 AÑOS · 3 CICLOS) + CERTIFICACIONES + CTA #2 */}
         {/* ======================================================================= */}
+        {vis.formacion !== false && (
         <section
           id="formacion"
           aria-labelledby="formacion-title"
@@ -1538,59 +1424,43 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
         >
           <div className="max-w-3xl mb-10 space-y-3">
             <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-              Programa Académico Oficial
+              {cms.landing.curriculum.eyebrow}
             </p>
             <h2
               id="formacion-title"
               className="text-2xl sm:text-3xl lg:text-4xl font-extrabold sbl-section-heading"
             >
-              Malla Curricular: 6 Años · 3 Ciclos · 24 Módulos
+              {cms.landing.curriculum.title}
             </h2>
             <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
-              Una trayectoria progresiva en tres ciclos bianuales, diseñada para avanzar paso a paso desde los fundamentos de la interpretación bíblica hasta la síntesis doctrinal y ministerial.
+              {cms.landing.curriculum.description}
             </p>
           </div>
 
           {/* Resumen estructural abierto sobre filete */}
           <dl className="grid grid-cols-2 sm:grid-cols-4 gap-4 sm:gap-6 py-5 mb-10 border-y border-slate-300/60 dark:border-sky-200/12">
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Duración Total
-              </dt>
-              <dd className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white sbl-tabular mt-0.5">
-                6 Años
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Ciclos Formativos
-              </dt>
-              <dd className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white sbl-tabular mt-0.5">
-                3 Ciclos Bianuales
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Plan Completo
-              </dt>
-              <dd className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white sbl-tabular mt-0.5">
-                24 Módulos
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
-                Extensión por Módulo
-              </dt>
-              <dd className="text-xl sm:text-2xl font-extrabold text-cyan-800 dark:text-[#fad02c] sbl-tabular mt-0.5">
-                8 Semanas c/u
-              </dd>
-            </div>
+            {(cms.landing.curriculum.summaryMetrics || []).map((metric, idx, arr) => (
+              <div key={metric.id || idx}>
+                <dt className="text-[11px] font-bold uppercase tracking-wider text-slate-600 dark:text-slate-400">
+                  {metric.label}
+                </dt>
+                <dd
+                  className={`text-xl sm:text-2xl font-extrabold sbl-tabular mt-0.5 ${
+                    idx === arr.length - 1
+                      ? 'text-cyan-800 dark:text-[#fad02c]'
+                      : 'text-slate-900 dark:text-white'
+                  }`}
+                >
+                  {metric.value}
+                </dd>
+              </div>
+            ))}
           </dl>
 
           {/* Controles de vista: Selector de Ciclo + Vista Completa */}
           <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-8">
             <div className="flex flex-wrap items-center gap-2.5">
-              {CURRICULUM_CYCLES.map((cycle) => {
+              {curriculumCycles.map((cycle) => {
                 const isSelected = !showAllCurriculumCycles && cycle.id === selectedCycleId;
                 return (
                   <button
@@ -1698,7 +1568,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
           ) : (
             /* Vista Completa 1° a 6° Año */
             <div className="space-y-8 animate-fade-in">
-              {CURRICULUM_CYCLES.map((cycle) => (
+              {curriculumCycles.map((cycle) => (
                 <div key={cycle.id} className="sbl-panel p-6 sm:p-7 rounded-3xl space-y-5">
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-4 border-b border-slate-300/50 dark:border-sky-200/10">
                     <div>
@@ -1710,7 +1580,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                       </h3>
                     </div>
                     <span className="text-xs font-semibold text-slate-600 dark:text-slate-300">
-                      8 módulos · Certificación interna
+                      {cycle.subjectsByYear.reduce((acc, g) => acc + g.subjects.length, 0)} módulos · Certificación interna
                     </span>
                   </div>
 
@@ -1723,7 +1593,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                         <ol className="space-y-1.5">
                           {yg.subjects.map((sub, i) => (
                             <li
-                              key={sub}
+                              key={`${sub}-${i}`}
                               className="flex items-center gap-2.5 text-xs sm:text-sm text-slate-800 dark:text-slate-100 font-medium py-1"
                             >
                               <span className="font-mono text-[11px] font-bold text-cyan-800 dark:text-[#fad02c] sbl-tabular">
@@ -1745,18 +1615,18 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
           <div className="mt-10 pt-10 border-t border-slate-300/60 dark:border-sky-200/12 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
             <div className="lg:col-span-5 space-y-3">
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-cyan-800 dark:text-[#fad02c]">
-                Certificaciones y Respaldo en Chile
+                {cms.landing.curriculum.certifications.eyebrow}
               </p>
               <h3 className="text-xl sm:text-2xl font-extrabold text-slate-900 dark:text-white leading-snug">
-                Títulos progresivos con transparencia institucional
+                {cms.landing.curriculum.certifications.title}
               </h3>
               <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                Los certificados y títulos que otorga el Seminario Bíblico Logos cuentan con respaldo ministerial interno e institucional. En Chile no existe una normativa estatal que regule los estudios bíblicos, por lo que no corresponden a grados universitarios ni poseen reconocimiento del Ministerio de Educación.
+                {cms.landing.curriculum.certifications.description}
               </p>
             </div>
 
             <div className="lg:col-span-7 grid grid-cols-1 sm:grid-cols-3 gap-4">
-              {CURRICULUM_CYCLES.map((cycle) => (
+              {curriculumCycles.map((cycle) => (
                 <div
                   key={cycle.id}
                   className="border-t-2 border-cyan-700/45 dark:border-[#fad02c]/45 pt-4 space-y-1.5"
@@ -1768,9 +1638,10 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                     {cycle.name}
                   </h4>
                   <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
-                    {cycle.id === 'ciclo-3'
-                      ? 'Culminación de 6 años · Primera generación prevista a principios de 2027.'
-                      : 'Certificado interno de ciclo completado.'}
+                    {(cycle as any).certificateNote ||
+                      (cycle.id === 'ciclo-3'
+                        ? 'Culminación de 6 años · Primera generación prevista a principios de 2027.'
+                        : 'Certificado interno de ciclo completado.')}
                   </p>
                 </div>
               ))}
@@ -1782,10 +1653,10 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             <div className="mt-10 sbl-panel rounded-2xl p-6 sm:p-7 flex flex-col md:flex-row md:items-center justify-between gap-5">
               <div className="space-y-1">
                 <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                  ¿Deseas iniciar tu recorrido bíblico este año?
+                  {cms.landing.curriculum.ctaBlock.title}
                 </h3>
                 <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300">
-                  Postula en línea en pocos minutos o consulta el estado de tu inscripción vigente.
+                  {cms.landing.curriculum.ctaBlock.description}
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-3 shrink-0">
@@ -1798,7 +1669,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                   className="h-11 px-5 rounded-xl bg-[#0a3352] hover:bg-[#0d4168] dark:bg-[#fad02c] dark:hover:bg-[#ffe066] text-white dark:text-[#040c18] font-extrabold text-xs sm:text-sm shadow-sm transition-all inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 sbl-focus-ring"
                 >
                   <i className="fa-solid fa-file-signature text-xs" aria-hidden="true"></i>
-                  <span>Postular en Línea</span>
+                  <span>{cms.landing.curriculum.ctaBlock.applyLabel}</span>
                 </button>
                 <button
                   type="button"
@@ -1809,16 +1680,18 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                   className="h-11 px-4 rounded-xl sbl-card-inner hover:border-cyan-600/40 text-slate-900 dark:text-white font-bold text-xs sm:text-sm transition-all inline-flex items-center gap-2 cursor-pointer whitespace-nowrap shrink-0 sbl-focus-ring"
                 >
                   <i className="fa-solid fa-magnifying-glass text-xs text-cyan-800 dark:text-[#fad02c]" aria-hidden="true"></i>
-                  <span>Consultar Estado</span>
+                  <span>{cms.landing.curriculum.ctaBlock.statusLabel}</span>
                 </button>
               </div>
             </div>
           )}
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 6. METODOLOGÍA DIDÁCTICA — ZOOM, PROFESORES Y ACOMPAÑAMIENTO PASTORAL   */}
         {/* ======================================================================= */}
+        {vis.metodologia !== false && (
         <section
           id="metodologia"
           aria-labelledby="metodologia-title"
@@ -1826,16 +1699,16 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
         >
           <div className="max-w-3xl mb-10 sm:mb-12 space-y-3">
             <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-              Dinámica de Estudio y Cuidado
+              {cms.landing.methodology.eyebrow}
             </p>
             <h2
               id="metodologia-title"
               className="text-2xl sm:text-3xl lg:text-4xl font-extrabold sbl-section-heading"
             >
-              ¿Cómo estudiamos y acompañamos en SBL?
+              {cms.landing.methodology.title}
             </h2>
             <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
-              Un ritmo pedagógico claro y sostenible para quienes sirven en su congregación, trabajan o estudian, respaldado por contacto humano directo con docentes y pastores.
+              {cms.landing.methodology.description}
             </p>
           </div>
 
@@ -1844,7 +1717,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             <div className="lg:col-span-5">
               <div className="sbl-photo-frame h-full min-h-[360px] sm:min-h-[440px]">
                 <img
-                  src="/assets/aistudio/1796492632177_f6799433.jpg"
+                  src={sanitizeSafeHref(cms.landing.methodology.photoUrl, '/assets/aistudio/1796492632177_f6799433.jpg')}
                   alt="Alumna estudiando desde casa con Biblia, cuaderno de apuntes y taza del Seminario Bíblico Logos"
                   referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-center"
@@ -1856,10 +1729,10 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 />
                 <div className="absolute inset-x-0 bottom-0 p-5 sm:p-6 space-y-1.5">
                   <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-[#fad02c]">
-                    En Vivo por Zoom · Lunes 20:00 hrs
+                    {cms.landing.methodology.photoKicker}
                   </p>
                   <p className="text-sm sm:text-base font-extrabold text-white leading-snug">
-                    Estudia con orden desde casa, acompañado por tus profesores y pastores
+                    {cms.landing.methodology.photoCaption}
                   </p>
                 </div>
               </div>
@@ -1867,11 +1740,11 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
 
             {/* Columna Derecha: Dinámica Académica + Destacado Docente & Pastoral */}
             <div className="lg:col-span-7 flex flex-col justify-between gap-6">
-              {/* 3 Pasos Académicos en lista editorial abierta */}
+              {/* Pasos Académicos en lista editorial abierta */}
               <div className="space-y-4">
-                {METHODOLOGY_STEPS.filter((item) => !item.highlight).map((item) => (
+                {methodologySteps.filter((item) => !item.highlight).map((item, sIdx) => (
                   <div
-                    key={item.step}
+                    key={(item as any).id || `${item.step}-${sIdx}`}
                     className="flex items-start gap-4 pb-4 border-b border-slate-300/50 dark:border-sky-200/10 last:border-b-0 last:pb-0"
                   >
                     <div className="w-10 h-10 rounded-xl bg-cyan-500/12 border border-cyan-500/25 text-cyan-800 dark:text-[#fad02c] flex items-center justify-center text-base shrink-0 mt-0.5">
@@ -1897,11 +1770,11 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
               {/* Bloque Prominente: Contacto con Profesores y Acompañamiento Pastoral */}
               <div className="sbl-glass-strong rounded-3xl p-5 sm:p-6 space-y-4 border border-cyan-600/25 dark:border-[#fad02c]/25">
                 <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-cyan-800 dark:text-[#fad02c]">
-                  Sello Humano del Seminario
+                  {cms.landing.methodology.humanSealLabel}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-                  {METHODOLOGY_STEPS.filter((item) => item.highlight).map((item) => (
-                    <div key={item.step} className="space-y-2">
+                  {methodologySteps.filter((item) => item.highlight).map((item, sIdx) => (
+                    <div key={(item as any).id || `${item.step}-hl-${sIdx}`} className="space-y-2">
                       <div className="flex items-center gap-2.5">
                         <div className="w-9 h-9 rounded-xl bg-[#0a3352] dark:bg-[#fad02c] text-white dark:text-[#040c18] flex items-center justify-center text-sm shrink-0">
                           <i className={`fa-solid ${item.icon}`} aria-hidden="true"></i>
@@ -1920,10 +1793,12 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             </div>
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 6A. HORARIOS, REQUISITOS Y ARANCELES VIGENTES                           */}
         {/* ======================================================================= */}
+        {vis.horariosAranceles !== false && (
         <section
           id="horarios-aranceles"
           aria-labelledby="horarios-aranceles-title"
@@ -1931,16 +1806,16 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
         >
           <div className="max-w-3xl mb-10 sm:mb-12 space-y-3">
             <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-              Información Práctica · Ciclo {instSettings.academic_year || currentYear}
+              {interpolateCmsTokens(cms.landing.practical.eyebrow, tokenVars)}
             </p>
             <h2
               id="horarios-aranceles-title"
               className="text-2xl sm:text-3xl lg:text-4xl font-extrabold sbl-section-heading"
             >
-              Horarios, Requisitos y Aranceles
+              {cms.landing.practical.title}
             </h2>
             <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300">
-              Todo lo esencial con total claridad antes de postular: horario en vivo por Zoom, requisitos de ingreso y valores vigentes sin costos adicionales.
+              {interpolateCmsTokens(cms.landing.practical.description, tokenVars)}
             </p>
           </div>
 
@@ -1953,32 +1828,26 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                     <i className="fa-solid fa-calendar-check" aria-hidden="true"></i>
                   </div>
                   <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-cyan-800 dark:text-cyan-300">
-                    En Vivo · Zoom
+                    {cms.landing.practical.scheduleCard.badge}
                   </span>
                 </div>
 
                 <div>
                   <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                    Horario de Clases
+                    {cms.landing.practical.scheduleCard.title}
                   </h3>
                   <p className="mt-2 text-2xl sm:text-3xl font-black text-[#0a3352] dark:text-[#fad02c] tracking-tight sbl-tabular">
-                    Lunes · 20:00 a 21:30 hrs
+                    {cms.landing.practical.scheduleCard.headline}
                   </p>
                 </div>
 
                 <ul className="space-y-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200 pt-1">
-                  <li className="flex items-start gap-2.5">
-                    <i className="fa-solid fa-check text-emerald-600 dark:text-emerald-400 mt-1 shrink-0" aria-hidden="true"></i>
-                    <span>Sesión semanal en directo de 90 minutos vía Zoom.</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <i className="fa-solid fa-check text-emerald-600 dark:text-emerald-400 mt-1 shrink-0" aria-hidden="true"></i>
-                    <span>4 módulos por año, de 8 semanas cada uno.</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <i className="fa-solid fa-check text-emerald-600 dark:text-emerald-400 mt-1 shrink-0" aria-hidden="true"></i>
-                    <span>Grabaciones disponibles en el Portal para repasar cada clase.</span>
-                  </li>
+                  {(cms.landing.practical.scheduleCard.items || []).map((item, idx) => (
+                    <li key={`sched-${idx}`} className="flex items-start gap-2.5">
+                      <i className="fa-solid fa-check text-emerald-600 dark:text-emerald-400 mt-1 shrink-0" aria-hidden="true"></i>
+                      <span>{interpolateCmsTokens(item, tokenVars)}</span>
+                    </li>
+                  ))}
                 </ul>
               </div>
             </article>
@@ -1991,36 +1860,29 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                     <i className="fa-solid fa-user-check" aria-hidden="true"></i>
                   </div>
                   <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-emerald-800 dark:text-emerald-300">
-                    Edad Mínima · 16 años
+                    {cms.landing.practical.requirementsCard.badge}
                   </span>
                 </div>
 
                 <div>
                   <h3 className="text-lg font-extrabold text-slate-900 dark:text-white">
-                    Requisitos y Convalidación
+                    {cms.landing.practical.requirementsCard.title}
                   </h3>
                   <p className="mt-1.5 text-xs sm:text-sm text-slate-600 dark:text-slate-300">
-                    Acceso sencillo sin barreras académicas previas para quienes desean estudiar la Palabra.
+                    {cms.landing.practical.requirementsCard.intro}
                   </p>
                 </div>
 
                 <ul className="space-y-2.5 text-xs sm:text-sm text-slate-700 dark:text-slate-200">
-                  <li className="flex items-start gap-2.5">
-                    <i className="fa-solid fa-cake-candles text-cyan-700 dark:text-[#fad02c] mt-1 shrink-0" aria-hidden="true"></i>
-                    <span><strong>Edad mínima:</strong> 16 años cumplidos al momento de postular.</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <i className="fa-solid fa-wifi text-cyan-700 dark:text-[#fad02c] mt-1 shrink-0" aria-hidden="true"></i>
-                    <span><strong>Requisito técnico:</strong> únicamente contar con conexión a internet.</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <i className="fa-solid fa-file-certificate text-cyan-700 dark:text-[#fad02c] mt-1 shrink-0" aria-hidden="true"></i>
-                    <span><strong>Convalidación:</strong> válida presentando certificado oficial de ramos cursados en otro instituto o seminario.</span>
-                  </li>
-                  <li className="flex items-start gap-2.5">
-                    <i className="fa-solid fa-scale-balanced text-cyan-700 dark:text-[#fad02c] mt-1 shrink-0" aria-hidden="true"></i>
-                    <span><strong>Respaldo institucional:</strong> títulos internos (en Chile no existe norma estatal que regule estudios bíblicos).</span>
-                  </li>
+                  {(cms.landing.practical.requirementsCard.items || []).map((reqItem, idx) => (
+                    <li key={reqItem.id || `req-${idx}`} className="flex items-start gap-2.5">
+                      <i className={`fa-solid ${reqItem.icon || 'fa-check'} text-cyan-700 dark:text-[#fad02c] mt-1 shrink-0`} aria-hidden="true"></i>
+                      <span>
+                        {reqItem.boldPrefix && <strong>{reqItem.boldPrefix} </strong>}
+                        {interpolateCmsTokens(reqItem.text, tokenVars)}
+                      </span>
+                    </li>
+                  ))}
                 </ul>
               </div>
             </article>
@@ -2033,13 +1895,13 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                     <i className="fa-solid fa-coins" aria-hidden="true"></i>
                   </div>
                   <span className="text-[11px] font-extrabold uppercase tracking-[0.16em] text-[#fad02c]">
-                    Sin costos adicionales
+                    {cms.landing.practical.feesCard.badge}
                   </span>
                 </div>
 
                 <div>
                   <h3 className="text-lg font-extrabold text-white">
-                    Aranceles {instSettings.academic_year || currentYear}
+                    {interpolateCmsTokens(cms.landing.practical.feesCard.titlePrefix, tokenVars)}
                   </h3>
                   <p className="text-xs text-sky-100/85 mt-1">
                     {instSettings.billing_months_label || 'Marzo a Diciembre'} · Transferencia electrónica
@@ -2049,7 +1911,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 <div className="grid grid-cols-2 gap-3 pt-1">
                   <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-sky-200/85">
-                      Matrícula Anual
+                      {cms.landing.practical.feesCard.enrollmentLabel}
                     </p>
                     <p className="text-lg sm:text-xl font-black text-[#fad02c] sbl-tabular mt-1">
                       {formatCLP(instSettings.enrollment_fee_clp)}
@@ -2057,7 +1919,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                   </div>
                   <div className="rounded-2xl bg-white/10 border border-white/15 p-3.5">
                     <p className="text-[10px] font-bold uppercase tracking-wider text-sky-200/85">
-                      Mensualidad
+                      {cms.landing.practical.feesCard.monthlyLabel}
                     </p>
                     <p className="text-lg sm:text-xl font-black text-white sbl-tabular mt-1">
                       {formatCLP(instSettings.monthly_fee_clp)}
@@ -2066,7 +1928,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 </div>
 
                 <p className="text-xs text-sky-100/90 leading-relaxed">
-                  No existen costos adicionales fuera de los publicados. El medio de pago es transferencia bancaria y no se otorgan becas, ya que mantenemos un valor accesible para que todos puedan estudiar. También existe modalidad <strong>Oyente / Libre</strong>.
+                  {interpolateCmsTokens(cms.landing.practical.feesCard.note, tokenVars)}
                 </p>
               </div>
 
@@ -2075,17 +1937,19 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                   href="#inscripcion"
                   className="text-xs font-extrabold text-[#fad02c] hover:underline inline-flex items-center gap-1.5 sbl-focus-ring"
                 >
-                  <span>Ir a Inscripción y Secretaría</span>
+                  <span>{cms.landing.practical.feesCard.linkLabel}</span>
                   <i className="fa-solid fa-arrow-down text-[11px]" aria-hidden="true"></i>
                 </a>
               </div>
             </article>
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 6B. FUNDADORES Y DOCENCIA — TRATAMIENTO SIMÉTRICO Y BIOGRAFÍAS REALES   */}
         {/* ======================================================================= */}
+        {vis.comunidadDocente !== false && (
         <section
           id="comunidad-docente"
           aria-labelledby="comunidad-docente-title"
@@ -2094,29 +1958,29 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
           <div className="space-y-10">
             <div className="max-w-3xl space-y-3">
               <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-                Fundadores y Cuerpo Docente
+                {cms.landing.team.eyebrow}
               </p>
               <h2
                 id="comunidad-docente-title"
                 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold sbl-section-heading"
               >
-                Quienes dieron inicio y enseñan en SBL
+                {cms.landing.team.title}
               </h2>
               <p className="text-sm sm:text-base text-slate-700 dark:text-slate-300 leading-relaxed">
-                Cada ciclo es acompañado con vocación ministerial, cercanía pastoral y compromiso con la enseñanza bíblica fiel a las Escrituras.
+                {cms.landing.team.description}
               </p>
             </div>
 
-            {/* Tres fundadores con exactamente la misma jerarquía visual, encuadre y tratamiento */}
+            {/* Fundadores / Docentes configurables */}
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {FOUNDERS.map((founder) => (
+              {foundersList.map((founder, fIdx) => (
                 <article
-                  key={founder.name}
+                  key={(founder as any).id || `${founder.name}-${fIdx}`}
                   className="sbl-panel rounded-3xl overflow-hidden flex flex-col group"
                 >
                   <div className="relative aspect-[4/5] bg-[#0a223d] overflow-hidden shrink-0">
                     <img
-                      src={founder.photo}
+                      src={sanitizeSafeHref(founder.photo, SBL_CREST_LOGO_PATH)}
                       alt={`${founder.name} — ${founder.role}`}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover object-top group-hover:scale-[1.03] transition-transform duration-500"
@@ -2145,30 +2009,39 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             </div>
 
             {/* Testimonios reales: solo se renderiza si existen testimonios verificados y autorizados */}
-            {VERIFIED_TESTIMONIALS.length > 0 && (
-              <div className="pt-4 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-                {VERIFIED_TESTIMONIALS.filter((t) => t.authorized).map((item) => (
-                  <blockquote
-                    key={item.id}
-                    className="sbl-panel p-6 rounded-2xl space-y-3 flex flex-col justify-between"
-                  >
-                    <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed italic">
-                      “{item.quote}”
-                    </p>
-                    <footer className="pt-3 border-t border-slate-300/40 dark:border-sky-200/10 text-xs">
-                      <strong className="text-slate-900 dark:text-white">{item.studentName}</strong>
-                      <span className="block text-slate-600 dark:text-slate-400">{item.cohortOrYear}</span>
-                    </footer>
-                  </blockquote>
-                ))}
+            {vis.testimonios !== false && authorizedTestimonials.length > 0 && (
+              <div className="pt-4 space-y-4">
+                {cms.landing.team.testimonialsTitle && (
+                  <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
+                    {cms.landing.team.testimonialsTitle}
+                  </h3>
+                )}
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+                  {authorizedTestimonials.map((item) => (
+                    <blockquote
+                      key={item.id}
+                      className="sbl-panel p-6 rounded-2xl space-y-3 flex flex-col justify-between"
+                    >
+                      <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-200 leading-relaxed italic">
+                        “{item.quote}”
+                      </p>
+                      <footer className="pt-3 border-t border-slate-300/40 dark:border-sky-200/10 text-xs">
+                        <strong className="text-slate-900 dark:text-white">{item.studentName}</strong>
+                        <span className="block text-slate-600 dark:text-slate-400">{item.cohortOrYear}</span>
+                      </footer>
+                    </blockquote>
+                  ))}
+                </div>
               </div>
             )}
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 6C. PREGUNTAS FRECUENTES (ACORDEÓN ABIERTO SOBRE LIENZO)                */}
         {/* ======================================================================= */}
+        {vis.faq !== false && (
         <section
           id="faq"
           aria-labelledby="faq-title"
@@ -2177,16 +2050,16 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-start">
             <div className="lg:col-span-4 space-y-3">
               <p className="text-xs font-extrabold uppercase tracking-[0.2em] text-cyan-800 dark:text-[#fad02c]">
-                Preguntas Frecuentes
+                {cms.landing.faq.eyebrow}
               </p>
               <h2
                 id="faq-title"
                 className="text-2xl sm:text-3xl font-extrabold sbl-section-heading leading-tight"
               >
-                Resuelve tus dudas antes de postular
+                {cms.landing.faq.title}
               </h2>
               <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
-                Información práctica sobre modalidad en vivo por Zoom, evaluaciones, aranceles y acceso al Campus Virtual.
+                {cms.landing.faq.description}
               </p>
             </div>
 
@@ -2194,7 +2067,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
               {faqItems.map((item, idx) => {
                 const isOpen = openFaqIndex === idx;
                 return (
-                  <div key={item.question}>
+                  <div key={(item as any).id || `${item.question}-${idx}`}>
                     <button
                       type="button"
                       aria-expanded={isOpen}
@@ -2225,10 +2098,12 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
             </div>
           </div>
         </section>
+        )}
 
         {/* ======================================================================= */}
         {/* 7. INSCRIPCIÓN Y CONTACTO DIRECTO                                       */}
         {/* ======================================================================= */}
+        {vis.inscripcion !== false && (
         <section
           id="inscripcion"
           aria-labelledby="inscripcion-title"
@@ -2245,10 +2120,10 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold text-white tracking-tight"
                 style={{ textWrap: 'balance' }}
               >
-                ¿Quieres comenzar tu formación bíblica?
+                {cms.landing.enrollmentCta.title}
               </h2>
               <p className="text-sm sm:text-lg text-sky-100/90 leading-relaxed">
-                Postula en línea, consulta el estado de tu matrícula o escribe directamente a secretaría académica.
+                {cms.landing.enrollmentCta.description}
               </p>
             </div>
 
@@ -2263,7 +2138,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                   className="w-full sm:w-auto justify-center min-h-[46px] px-6 py-3 rounded-xl bg-[#fad02c] hover:bg-[#ffe066] text-[#040c18] font-extrabold text-sm shadow-lg transition-all flex items-center gap-2.5 cursor-pointer sbl-focus-ring whitespace-nowrap shrink-0"
                 >
                   <i className="fa-solid fa-file-signature text-sm" aria-hidden="true"></i>
-                  <span>Postular en Línea</span>
+                  <span>{cms.landing.enrollmentCta.applyLabel}</span>
                 </button>
               )}
 
@@ -2276,33 +2151,33 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                 className="w-full sm:w-auto justify-center min-h-[46px] px-5 py-3 rounded-xl bg-white/12 hover:bg-white/20 text-white font-bold text-sm border border-white/25 backdrop-blur-md transition-all flex items-center gap-2.5 cursor-pointer sbl-focus-ring whitespace-nowrap shrink-0"
               >
                 <i className="fa-solid fa-certificate text-[#fad02c] text-sm" aria-hidden="true"></i>
-                <span>Estado / Certificado Matrícula</span>
+                <span>{cms.landing.enrollmentCta.statusLabel}</span>
               </button>
 
               <a
-                href="mailto:seminariobiblicop@gmail.com"
+                href={`mailto:${supportEmail}`}
                 className="w-full sm:w-auto justify-center min-h-[46px] px-5 py-3 rounded-xl bg-white/12 hover:bg-white/20 text-white font-bold text-sm border border-white/25 backdrop-blur-md transition-all flex items-center gap-2.5 cursor-pointer sbl-focus-ring"
               >
                 <i className="fa-solid fa-envelope text-[#fad02c] text-base shrink-0" aria-hidden="true"></i>
-                <span className="truncate">seminariobiblicop@gmail.com</span>
+                <span className="truncate">{supportEmail}</span>
               </a>
 
               <a
-                href="https://wa.me/56971765198"
+                href={supportWhatsappHref}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="w-full sm:w-auto justify-center min-h-[46px] px-5 py-3 rounded-xl bg-[#25D366] hover:bg-[#20ba5a] text-white font-extrabold text-sm shadow-lg transition-all flex items-center gap-2.5 cursor-pointer sbl-focus-ring whitespace-nowrap shrink-0"
               >
                 <i className="fa-brands fa-whatsapp text-lg" aria-hidden="true"></i>
-                <span>+56 9 7176 5198</span>
+                <span>{supportWhatsapp}</span>
               </a>
             </div>
 
             <div className="pt-6 border-t border-white/15">
               <p className="text-xs font-semibold text-sky-200/80 mb-3">
                 {isAuthenticatedPreview
-                  ? 'Ya tienes tu sesión iniciada en el portal académico'
-                  : '¿Ya eres estudiante o docente del seminario?'}
+                  ? cms.landing.enrollmentCta.loggedText
+                  : cms.landing.enrollmentCta.guestText}
               </p>
               <button
                 type="button"
@@ -2313,11 +2188,18 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                   className={`fa-solid ${isAuthenticatedPreview ? 'fa-arrow-left' : 'fa-right-to-bracket'} text-xs`}
                   aria-hidden="true"
                 ></i>
-                <span>{isAuthenticatedPreview ? 'Volver a mi Portal' : 'Ya soy alumno · Ingresar al Portal'}</span>
+                <span>{isAuthenticatedPreview ? cms.landing.enrollmentCta.returnButtonLabel : cms.landing.enrollmentCta.loginButtonLabel}</span>
               </button>
             </div>
           </div>
         </section>
+        )}
+
+        {/* Bloques personalizados creados por el administrador para la web pública */}
+        <CmsCustomBlocks
+          placement="landing"
+          className="py-10 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto"
+        />
       </main>
 
       {/* ========================================================================= */}
@@ -2337,42 +2219,24 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
               </div>
               <div>
                 <p className="font-extrabold text-sm text-slate-900 dark:text-white">
-                  Seminario Bíblico Logos
+                  {cms.brand.institutionName || 'Seminario Bíblico Logos'}
                 </p>
                 <p className="font-serif text-xs text-cyan-800 dark:text-[#fad02c] font-medium italic">
-                  “La Palabra a las personas, las personas al mundo”
+                  “{cms.brand.slogan || 'La Palabra a las personas, las personas al mundo'}”
                 </p>
               </div>
             </div>
 
             <nav aria-label="Navegación del pie de página" className="flex flex-wrap items-center justify-center gap-4 sm:gap-5 text-xs font-bold">
-              <a href="#historia" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Historia
-              </a>
-              <a href="#quienes-somos" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Identidad
-              </a>
-              <a href="#campus-virtual" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Campus
-              </a>
-              <a href="#formacion" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Malla
-              </a>
-              <a href="#metodologia" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Metodología
-              </a>
-              <a href="#horarios-aranceles" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Horarios y Arancel
-              </a>
-              <a href="#comunidad-docente" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Fundadores
-              </a>
-              <a href="#faq" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Preguntas
-              </a>
-              <a href="#inscripcion" className="hover:text-[#0a3352] dark:hover:text-white transition-colors">
-                Inscripción
-              </a>
+              {visibleNavLinks.map((link) => (
+                <a
+                  key={`footer-${link.id}`}
+                  href={sanitizeSafeHref(link.href, '#')}
+                  className="hover:text-[#0a3352] dark:hover:text-white transition-colors"
+                >
+                  {link.label}
+                </a>
+              ))}
               <button
                 type="button"
                 onClick={(e) => openLoginModal(e.currentTarget)}
@@ -2385,7 +2249,7 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
 
           <div className="flex flex-col sm:flex-row items-center justify-between gap-3 text-center sm:text-left text-[11px] text-slate-600 dark:text-slate-400">
             <p>
-              &copy; {currentYear} Seminario Bíblico Logos · Portal Académico · Versión {PORTAL_VERSION}. Todos los derechos reservados.
+              &copy; {currentYear} {cms.brand.publicFooterCopyright || 'Seminario Bíblico Logos · Portal Académico. Todos los derechos reservados.'} · Versión {PORTAL_VERSION}.
             </p>
             <div className="flex flex-wrap items-center justify-center gap-4">
               <button
@@ -2402,8 +2266,8 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
               >
                 Política de Privacidad
               </button>
-              <a href="mailto:seminariobiblicop@gmail.com" className="underline hover:text-slate-900 dark:hover:text-white">
-                seminariobiblicop@gmail.com
+              <a href={`mailto:${supportEmail}`} className="underline hover:text-slate-900 dark:hover:text-white">
+                {supportEmail}
               </a>
             </div>
           </div>
@@ -2442,15 +2306,16 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
               </button>
 
               <div className="relative z-10 space-y-5">
-                <InstitutionalBanner variant="modal" subtitle="Portal Académico" />
+                <InstitutionalBanner variant="modal" subtitle={cms.brand.loginModalSubtitle || 'Portal Académico'} />
 
                 <div className="bg-white/10 border border-white/15 rounded-xl p-3.5 backdrop-blur-sm text-xs text-sky-100/90 leading-relaxed hidden sm:block">
-                  Accede a tus clases en vivo, grabaciones, calificaciones, biblioteca digital, asistencia y certificados oficiales.
+                  {cms.brand.loginModalDescription ||
+                    'Accede a tus clases en vivo, grabaciones, calificaciones, biblioteca digital, asistencia y certificados oficiales.'}
                 </div>
               </div>
 
               <p className="relative z-10 text-[11px] text-sky-200/75 hidden lg:block pt-4">
-                Acceso seguro al Portal SBL
+                Acceso seguro al Portal {cms.brand.institutionShortName || 'SBL'}
               </p>
             </div>
 
@@ -2688,10 +2553,10 @@ const PublicLanding: React.FC<PublicLandingProps> = ({
                   Correo de Soporte y Secretaría
                 </p>
                 <a
-                  href="mailto:seminariobiblicop@gmail.com"
+                  href={`mailto:${supportEmail}`}
                   className="font-mono text-xs font-extrabold underline hover:text-amber-700 dark:hover:text-[#fad02c]"
                 >
-                  seminariobiblicop@gmail.com
+                  {supportEmail}
                 </a>
               </div>
             </div>

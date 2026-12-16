@@ -18,6 +18,11 @@ import { OfflineIndicator } from './components/PWAInstallButton';
 import SettingsHubButton from './components/SettingsHubButton';
 import { ThemeMode, readStoredTheme, applyThemeToDocument } from './services/themeService';
 import { ChatMessageStub, CHAT_UNREAD_SYNC_EVENT, computeUnreadByChannel } from './services/chatUnreadService';
+import {
+  parseApiJsonResponse,
+  shouldUseDirectSupabaseFallback,
+  fetchUnreadSummaryDirectSupabase,
+} from './services/communityClientFallback';
 import { dispatchStaffEventEmail, sendClientEmailWithDetails } from './services/emailService';
 import NotFoundPage from './components/NotFoundPage';
 import QuickSearchModal from './components/QuickSearchModal';
@@ -29,7 +34,7 @@ import { generateStudentReportPdf } from './services/studentReportPdf';
 import { youtubeCacheService, ManagedModulePlaylist, PlaylistCycle } from './services/youtubeCacheService';
 import { pushNotificationService } from './services/pushNotificationService';
 import { logUserActivity } from './services/activityService';
-import { loadInstitutionalSettings, useInstitutionalSettings, formatClp } from './services/settingsService';
+import { loadInstitutionalSettings, useInstitutionalSettings, useSiteCmsConfig, formatClp } from './services/settingsService';
 import { normalizeSubjectName, doesSubjectMatchModule, getStudentCurrentModuleGradeSummary } from './services/gradeService';
 import {
   isFeeExemptStudent,
@@ -121,6 +126,7 @@ const isKnownAppPath = (pathname: string) => {
 
 const App: React.FC = () => {
   const instSettings = useInstitutionalSettings();
+  const cms = useSiteCmsConfig();
   const activeCycle = instSettings.academic_year || ACADEMIC_YEAR;
   const activeCycleStr = String(activeCycle);
   const [realUser, setRealUser] = useState<UserProfile | null>(null);
@@ -227,17 +233,39 @@ const App: React.FC = () => {
       return;
     }
     let cancelled = false;
-    authFetch('/api/community/unread-summary')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (cancelled || !data || !Array.isArray(data.recentMessages)) return;
-        setRecentChatStubs(data.recentMessages as ChatMessageStub[]);
-      })
-      .catch(() => {});
+    (async () => {
+      try {
+        let res: Response | null = null;
+        let parsed: { data: any; rawText: string; isJson: boolean } = {
+          data: {},
+          rawText: '',
+          isJson: false,
+        };
+        try {
+          res = await authFetch('/api/community/unread-summary');
+          parsed = await parseApiJsonResponse(res);
+        } catch {
+          res = null;
+        }
+        if (cancelled) return;
+        if (res && res.ok && parsed.isJson && Array.isArray(parsed.data?.recentMessages)) {
+          setRecentChatStubs(parsed.data.recentMessages as ChatMessageStub[]);
+          return;
+        }
+        if (shouldUseDirectSupabaseFallback(res, parsed.data, parsed.isJson, parsed.rawText)) {
+          const directStubs = await fetchUnreadSummaryDirectSupabase(user);
+          if (!cancelled) {
+            setRecentChatStubs(directStubs);
+          }
+        }
+      } catch {
+        // Silencioso en resumen de no leídos
+      }
+    })();
     return () => {
       cancelled = true;
     };
-  }, [user?.id]);
+  }, [user]);
 
   useEffect(() => {
     if (!user?.id) return;
@@ -1344,28 +1372,38 @@ const App: React.FC = () => {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(fullPayload)
       });
-      const resJson = await resp.json().catch(() => ({}));
+      const rawText = await resp.text();
+      let resJson: any = {};
+      try {
+        resJson = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        resJson = {};
+      }
       if (!resp.ok || !resJson.success) {
-        throw new Error(resJson.error || 'No se pudo actualizar el pago.');
+        throw new Error(resJson.error || `No se pudo actualizar el pago (HTTP ${resp.status}).`);
       }
       savedRecord = resJson.data || null;
 
-      const { data: refreshedPayments } = await supabase
-        .from('payments')
-        .select('*')
-        .eq('user_id', selectedStudent.id);
+      if (Array.isArray(resJson.payments)) {
+        setStudentPayments(resJson.payments);
+      } else {
+        const { data: refreshedPayments, error: refreshErr } = await supabase
+          .from('payments')
+          .select('*')
+          .eq('user_id', selectedStudent.id);
 
-      if (Array.isArray(refreshedPayments)) {
-        if (savedRecord && !refreshedPayments.some(p => p.id === savedRecord.id || p.item_name === savedRecord.item_name)) {
-          setStudentPayments([...refreshedPayments, savedRecord]);
-        } else {
-          setStudentPayments(refreshedPayments);
+        if (!refreshErr && Array.isArray(refreshedPayments) && refreshedPayments.length > 0) {
+          if (savedRecord && !refreshedPayments.some(p => p.id === savedRecord.id || p.item_name === savedRecord.item_name)) {
+            setStudentPayments([...refreshedPayments, savedRecord]);
+          } else {
+            setStudentPayments(refreshedPayments);
+          }
+        } else if (savedRecord) {
+          setStudentPayments(prev => {
+            const filtered = prev.filter(p => p.item_name !== savedRecord.item_name && p.id !== savedRecord.id);
+            return [...filtered, savedRecord];
+          });
         }
-      } else if (savedRecord) {
-        setStudentPayments(prev => {
-          const filtered = prev.filter(p => p.item_name !== savedRecord.item_name && p.id !== savedRecord.id);
-          return [...filtered, savedRecord];
-        });
       }
 
       if (newStatus === 'paid' && sendPaymentReceipt) {
@@ -1890,9 +1928,29 @@ ESTADO        : PAGADO / APROBADO
             }}
           />
         );
-      case TabType.RECORDED_CLASSES: 
+      case TabType.RECORDED_CLASSES: {
+        const recordedHdr = cms.portal.sectionHeaders?.[TabType.RECORDED_CLASSES];
         return (
           <div className="space-y-6">
+            {recordedHdr && (recordedHdr.eyebrow || recordedHdr.title || recordedHdr.subtitle) && (
+              <div className="space-y-1">
+                {recordedHdr.eyebrow && (
+                  <p className="text-[11px] sm:text-xs font-bold uppercase tracking-[0.2em] text-sky-700 dark:text-cyan-300">
+                    {recordedHdr.eyebrow}
+                  </p>
+                )}
+                {recordedHdr.title && (
+                  <h2 className="text-2xl sm:text-3xl lg:text-4xl font-black sbl-section-heading tracking-tight">
+                    {recordedHdr.title}
+                  </h2>
+                )}
+                {recordedHdr.subtitle && (
+                  <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 font-medium">
+                    {recordedHdr.subtitle}
+                  </p>
+                )}
+              </div>
+            )}
             {/* Selector de Ciclo Académico Aurora Glass */}
             <div className="flex flex-col items-center gap-3 mb-2">
               {availableCycles.length > 0 && (
@@ -1966,6 +2024,7 @@ ESTADO        : PAGADO / APROBADO
             )}
           </div>
         );
+      }
       case TabType.ANNOUNCEMENTS: return <AnnouncementsSection announcements={announcements} isTeacher={user?.role === 'teacher' || user?.role === 'admin'} currentUserName={user?.full_name} currentUserId={user?.id} allUsers={allUsers} onDelete={handleDeleteAnnouncement} />;
       case TabType.CALENDAR: return <CalendarSection announcements={announcements} isTeacher={user?.role === 'teacher' || user?.role === 'admin'} currentUser={user?.full_name || 'Profesor'} studentYearLevel={user?.current_group_level || user?.year_level || null} onRefresh={() => fetchUserContent(user!.id!, user!.role!)} />;
       case TabType.BIBLE:
@@ -2773,7 +2832,7 @@ ESTADO        : PAGADO / APROBADO
           {/* Pie de portal discreto con versión y enlaces legales */}
           <footer className="mt-10 pt-5 border-t border-slate-300/50 dark:border-white/10 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] font-medium text-slate-600 dark:text-slate-400">
             <span>
-              Seminario Bíblico Logos · Portal Académico ·{' '}
+              {cms.brand.portalFooterTitle || 'Seminario Bíblico Logos · Portal Académico'} ·{' '}
               <strong className="font-extrabold text-[#0a3352] dark:text-[#fad02c]">
                 Versión {PORTAL_VERSION}
               </strong>

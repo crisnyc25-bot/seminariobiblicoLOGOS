@@ -11,6 +11,20 @@ import { supabase, isSupabaseConfigured } from '../supabase';
 import { authFetch } from '../services/authFetch';
 import { MODULES_BY_YEAR } from '../constants';
 import { markChatChannelAsSeen } from '../services/chatUnreadService';
+import {
+  parseApiJsonResponse,
+  shouldUseDirectSupabaseFallback,
+  formatApiFailureMessage,
+  fetchMessagesDirectSupabase,
+  fetchRosterDirectSupabase,
+  uploadAttachmentDirectSupabase,
+  getAttachmentSignedUrlDirectSupabase,
+  insertMessageDirectSupabase,
+  votePollDirectSupabase,
+  closePollDirectSupabase,
+  togglePinDirectSupabase,
+  deleteMessageDirectSupabase,
+} from '../services/communityClientFallback';
 import SqlScriptBox from './SqlScriptBox';
 import { SQL_POLLS_ONLY } from '../services/sqlMigrationsCatalog';
 import {
@@ -322,18 +336,52 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
       setIsLoading(true);
     }
     try {
-      const response = await authFetch(
-        `/api/community/messages?channel_key=${encodeURIComponent(channelKey)}`
-      );
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok) {
-        throw new Error(data.error || 'No se pudo cargar el chat.');
+      let result: {
+        messages: CommunityPost[];
+        commentsByPost: Record<string, CommunityComment[]>;
+        migrationPending: boolean;
+      } | null = null;
+
+      let res: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+
+      try {
+        res = await authFetch(
+          `/api/community/messages?channel_key=${encodeURIComponent(channelKey)}`
+        );
+        parsed = await parseApiJsonResponse(res);
+      } catch {
+        res = null;
       }
-      setMigrationPending(Boolean(data.migrationPending));
-      const fetched = (data.messages as CommunityPost[]) || [];
-      setMessages(fetched);
-      setCommentsByPost((data.commentsByPost as Record<string, CommunityComment[]>) || {});
-      const latestIso = fetched.length > 0 ? fetched[fetched.length - 1].created_at : new Date().toISOString();
+
+      if (res && res.ok && parsed.isJson && Array.isArray(parsed.data?.messages)) {
+        result = {
+          messages: (parsed.data.messages as CommunityPost[]) || [],
+          commentsByPost: (parsed.data.commentsByPost as Record<string, CommunityComment[]>) || {},
+          migrationPending: Boolean(parsed.data.migrationPending),
+        };
+      } else if (
+        user &&
+        shouldUseDirectSupabaseFallback(res, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        result = await fetchMessagesDirectSupabase(user, channelKey);
+      } else {
+        throw new Error(
+          formatApiFailureMessage(res, parsed.data, 'No se pudo cargar el chat.')
+        );
+      }
+
+      setMigrationPending(Boolean(result.migrationPending));
+      setMessages(result.messages);
+      setCommentsByPost(result.commentsByPost);
+      const latestIso =
+        result.messages.length > 0
+          ? result.messages[result.messages.length - 1].created_at
+          : new Date().toISOString();
       markChatChannelAsSeen(user?.id, channelKey, latestIso);
       if (!keepScroll) {
         requestAnimationFrame(() => scrollToBottom(false));
@@ -347,21 +395,41 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
         setIsLoading(false);
       }
     }
-  }, [scrollToBottom, user?.id]);
+  }, [scrollToBottom, user]);
 
   const fetchRoster = useCallback(async (channelKey: string) => {
     try {
-      const response = await authFetch(
-        `/api/community/roster?channel_key=${encodeURIComponent(channelKey)}`
-      );
-      const data = await response.json().catch(() => ({}));
-      if (response.ok && Array.isArray(data.members)) {
-        setRosterMembers(data.members as RosterMember[]);
+      let res: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        res = await authFetch(
+          `/api/community/roster?channel_key=${encodeURIComponent(channelKey)}`
+        );
+        parsed = await parseApiJsonResponse(res);
+      } catch {
+        res = null;
+      }
+
+      if (res && res.ok && parsed.isJson && Array.isArray(parsed.data?.members)) {
+        setRosterMembers(parsed.data.members as RosterMember[]);
+        return;
+      }
+
+      if (
+        user &&
+        shouldUseDirectSupabaseFallback(res, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        const directMembers = await fetchRosterDirectSupabase(user, channelKey);
+        setRosterMembers(directMembers);
       }
     } catch {
       // Silencioso: si falla nómina, se mantiene lista previa o vacía
     }
-  }, []);
+  }, [user]);
 
   // Cargar mensajes y nómina de menciones al cambiar de grupo
   useEffect(() => {
@@ -711,6 +779,103 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
           return next;
         });
       })
+      .on('broadcast', { event: 'new_message' }, ({ payload }) => {
+        if (isCancelled || !payload || typeof payload !== 'object') return;
+        const incoming = (payload as any).message as CommunityPost | undefined;
+        if (!incoming?.id || incoming.channel_key !== selectedChannelRef.current) return;
+        if (!isUserAllowedInChannel(incoming.channel_key)) return;
+
+        setTypingUsers((prev) => {
+          if (!prev[incoming.author_id]) return prev;
+          const copy = { ...prev };
+          delete copy[incoming.author_id];
+          return copy;
+        });
+
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === incoming.id)) return prev;
+          return [...prev, incoming];
+        });
+
+        markChatChannelAsSeen(user.id, selectedChannelRef.current, incoming.created_at);
+
+        const el = streamRef.current;
+        const isNearBottom = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 180;
+        if (isNearBottom || incoming.author_id === user.id) {
+          requestAnimationFrame(() => scrollToBottom(true));
+        }
+
+        if (incoming.author_id !== user.id && !seenMentionIdsRef.current.has(incoming.id)) {
+          const lowerContent = (incoming.content || '').toLowerCase();
+          const selfNameLower = (user.full_name || '').trim().toLowerCase();
+          const isMention =
+            (Array.isArray(incoming.mentioned_user_ids) &&
+              incoming.mentioned_user_ids.includes(user.id)) ||
+            Boolean(selfNameLower && lowerContent.includes(`@${selfNameLower}`));
+          const isReplyToMe =
+            Boolean(
+              incoming.reply_to_id &&
+                messagesRef.current.some(
+                  (m) => m.id === incoming.reply_to_id && m.author_id === user.id
+                )
+            ) ||
+            Boolean(user.full_name && incoming.reply_to_author === user.full_name);
+
+          if (isMention || isReplyToMe) {
+            seenMentionIdsRef.current.add(incoming.id);
+            const channelMeta = CHANNELS.find((c) => c.key === incoming.channel_key);
+            const cleanPreview =
+              extractMediaAndCleanText(incoming).cleanText || incoming.title || '';
+            setMentionBanner({
+              id: `${incoming.id}-${Date.now()}`,
+              channelKey: incoming.channel_key,
+              channelLabel: channelMeta?.label || 'Comunidad',
+              messageId: incoming.id,
+              senderName: incoming.author_name || 'Un compañero',
+              kind: isMention ? 'mention' : 'reply',
+              preview: cleanPreview.slice(0, 120),
+            });
+          }
+        }
+      })
+      .on('broadcast', { event: 'poll_updated' }, ({ payload }) => {
+        if (isCancelled || !payload || typeof payload !== 'object') return;
+        const postId = String((payload as any).postId || '');
+        const incomingPoll = (payload as any).pollData as ChatPollData | undefined;
+        if (!postId || !incomingPoll) return;
+        setMessages((prev) =>
+          prev.map((m) => {
+            if (m.id !== postId) return m;
+            const prevPoll = m.poll_data;
+            return {
+              ...m,
+              poll_data: {
+                ...incomingPoll,
+                options: incomingPoll.options.map((opt, idx) => ({
+                  ...opt,
+                  voted_by_me: prevPoll?.options?.[idx]?.voted_by_me ?? false,
+                })),
+              },
+            };
+          })
+        );
+      })
+      .on('broadcast', { event: 'message_pinned' }, ({ payload }) => {
+        if (isCancelled || !payload || typeof payload !== 'object') return;
+        const messageId = String((payload as any).messageId || '');
+        if (!messageId) return;
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, is_pinned: Boolean((payload as any).is_pinned) } : m
+          )
+        );
+      })
+      .on('broadcast', { event: 'message_deleted' }, ({ payload }) => {
+        if (isCancelled || !payload || typeof payload !== 'object') return;
+        const messageId = String((payload as any).messageId || '');
+        if (!messageId) return;
+        setMessages((prev) => prev.filter((m) => m.id !== messageId));
+      })
       .on(
         'postgres_changes',
         {
@@ -929,6 +1094,19 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     }
   };
 
+  const broadcastRealtimeEvent = useCallback(
+    (event: string, payload: Record<string, any>) => {
+      if (realtimeChannelRef.current && realtimeConnectedRef.current) {
+        void realtimeChannelRef.current.send({
+          type: 'broadcast',
+          event,
+          payload,
+        });
+      }
+    },
+    []
+  );
+
   const filteredRosterForMention = useMemo(() => {
     if (mentionQuery === null) return [];
     const q = mentionQuery.trim().toLowerCase();
@@ -1007,14 +1185,36 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     if (attachmentUrl.startsWith('community-storage://')) {
       setOpeningAttachmentId(msg.id);
       try {
-        const res = await authFetch(
-          `/api/community/attachment?channel_key=${encodeURIComponent(msg.channel_key || selectedChannel)}&ref=${encodeURIComponent(attachmentUrl)}`
-        );
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || !data.signedUrl) {
-          throw new Error(data.error || 'No se pudo abrir el archivo adjunto.');
+        const channel = msg.channel_key || selectedChannel;
+        let res: Response | null = null;
+        let parsed: { data: any; rawText: string; isJson: boolean } = {
+          data: {},
+          rawText: '',
+          isJson: false,
+        };
+        try {
+          res = await authFetch(
+            `/api/community/attachment?channel_key=${encodeURIComponent(channel)}&ref=${encodeURIComponent(attachmentUrl)}`
+          );
+          parsed = await parseApiJsonResponse(res);
+        } catch {
+          res = null;
         }
-        window.open(data.signedUrl, '_blank', 'noopener,noreferrer');
+
+        let signedUrl = '';
+        if (res && res.ok && parsed.isJson && parsed.data?.signedUrl) {
+          signedUrl = String(parsed.data.signedUrl);
+        } else if (
+          user &&
+          shouldUseDirectSupabaseFallback(res, parsed.data, parsed.isJson, parsed.rawText)
+        ) {
+          signedUrl = await getAttachmentSignedUrlDirectSupabase(user, channel, attachmentUrl);
+        } else {
+          throw new Error(
+            formatApiFailureMessage(res, parsed.data, 'No se pudo abrir el archivo adjunto.')
+          );
+        }
+        window.open(signedUrl, '_blank', 'noopener,noreferrer');
       } catch (err: any) {
         setFeedback({ type: 'error', text: err?.message || 'No se pudo descargar el archivo.' });
       } finally {
@@ -1066,20 +1266,47 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
         const formData = new FormData();
         formData.append('channel_key', selectedChannel);
         formData.append('file', pendingFile);
-        const uploadRes = await authFetch('/api/community/upload', {
-          method: 'POST',
-          body: formData,
-        });
-        const uploadData = await uploadRes.json().catch(() => ({}));
-        if (!uploadRes.ok || !uploadData.attachment_url) {
-          throw new Error(uploadData.error || 'No se pudo subir el archivo adjunto.');
-        }
-        attachmentPayload = {
-          attachment_url: uploadData.attachment_url,
-          attachment_name: uploadData.attachment_name,
-          attachment_mime: uploadData.attachment_mime,
-          attachment_size: uploadData.attachment_size,
+        let uploadRes: Response | null = null;
+        let uploadParsed: { data: any; rawText: string; isJson: boolean } = {
+          data: {},
+          rawText: '',
+          isJson: false,
         };
+        try {
+          uploadRes = await authFetch('/api/community/upload', {
+            method: 'POST',
+            body: formData,
+          });
+          uploadParsed = await parseApiJsonResponse(uploadRes);
+        } catch {
+          uploadRes = null;
+        }
+
+        if (uploadRes && uploadRes.ok && uploadParsed.isJson && uploadParsed.data?.attachment_url) {
+          attachmentPayload = {
+            attachment_url: uploadParsed.data.attachment_url,
+            attachment_name: uploadParsed.data.attachment_name,
+            attachment_mime: uploadParsed.data.attachment_mime,
+            attachment_size: uploadParsed.data.attachment_size,
+          };
+        } else if (
+          shouldUseDirectSupabaseFallback(
+            uploadRes,
+            uploadParsed.data,
+            uploadParsed.isJson,
+            uploadParsed.rawText
+          )
+        ) {
+          attachmentPayload = await uploadAttachmentDirectSupabase(user, selectedChannel, pendingFile);
+        } else {
+          throw new Error(
+            formatApiFailureMessage(
+              uploadRes,
+              uploadParsed.data,
+              'No se pudo subir el archivo adjunto.'
+            )
+          );
+        }
       } else if (savedLinkAttachment) {
         attachmentPayload = {
           attachment_url: savedLinkAttachment.url,
@@ -1088,39 +1315,64 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
         };
       }
 
-      const response = await authFetch('/api/community/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          channel_key: selectedChannel,
-          content: cleanText,
-          category: selectedChannel === 'prayer' ? 'prayer' : selectedCategory,
-          module_name: selectedModule || null,
-          reply_to_id: replyingTo?.id || null,
-          reply_to_author: replyingTo?.author_name || null,
-          reply_to_preview: replyingTo
-            ? (extractMediaAndCleanText(replyingTo).cleanText || replyingTo.title || '').slice(0, 120)
-            : null,
-          mentioned_user_ids: mentionedUserIds,
-          ...attachmentPayload,
-        })
-      });
+      const messagePayload = {
+        channel_key: selectedChannel,
+        content: cleanText,
+        category: selectedChannel === 'prayer' ? 'prayer' : selectedCategory,
+        module_name: selectedModule || null,
+        reply_to_id: replyingTo?.id || null,
+        reply_to_author: replyingTo?.author_name || null,
+        reply_to_preview: replyingTo
+          ? (extractMediaAndCleanText(replyingTo).cleanText || replyingTo.title || '').slice(0, 120)
+          : null,
+        mentioned_user_ids: mentionedUserIds,
+        ...attachmentPayload,
+      };
 
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'No se pudo enviar el mensaje.');
+      let response: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        response = await authFetch('/api/community/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(messagePayload)
+        });
+        parsed = await parseApiJsonResponse(response);
+      } catch {
+        response = null;
       }
 
-      if (data.message) {
-        const created = data.message as CommunityPost;
-        setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
+      let created: CommunityPost | null = null;
+      let emailNotifiedCount = 0;
+
+      if (response && response.ok && parsed.isJson && parsed.data?.success && parsed.data?.message) {
+        created = parsed.data.message as CommunityPost;
+        emailNotifiedCount = Number(parsed.data.emailNotifiedCount || 0);
+      } else if (
+        shouldUseDirectSupabaseFallback(response, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        const directRes = await insertMessageDirectSupabase(user, messagePayload);
+        created = directRes.message;
+      } else {
+        throw new Error(
+          formatApiFailureMessage(response, parsed.data, 'No se pudo enviar el mensaje.')
+        );
+      }
+
+      if (created) {
+        setMessages((prev) => (prev.some((m) => m.id === created!.id) ? prev : [...prev, created!]));
         markChatChannelAsSeen(user.id, selectedChannel, created.created_at);
+        broadcastRealtimeEvent('new_message', { message: created });
       }
 
-      if (data.emailNotifiedCount && data.emailNotifiedCount > 0) {
+      if (emailNotifiedCount > 0) {
         setFeedback({
           type: 'success',
-          text: `Mensaje enviado y notificación por correo despachada (${data.emailNotifiedCount} ${data.emailNotifiedCount === 1 ? 'destinatario' : 'destinatarios'}).`,
+          text: `Mensaje enviado y notificación por correo despachada (${emailNotifiedCount} ${emailNotifiedCount === 1 ? 'destinatario' : 'destinatarios'}).`,
         });
       }
 
@@ -1166,32 +1418,60 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     setIsSending(true);
     setFeedback(null);
     try {
-      const response = await authFetch('/api/community/messages', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          channel_key: selectedChannel,
-          content: draft.trim(),
-          category: selectedChannel === 'prayer' ? 'prayer' : selectedCategory,
-          module_name: selectedModule || null,
-          poll: {
-            question: cleanQ,
-            options: cleanOpts,
-            allow_multiple: pollAllowMultiple,
-            closes_label: pollClosesLabel.trim() || null,
-          },
-        }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.success) {
-        throw new Error(data.error || 'No se pudo publicar la encuesta.');
+      const pollPayload = {
+        channel_key: selectedChannel,
+        content: draft.trim(),
+        category: selectedChannel === 'prayer' ? 'prayer' : selectedCategory,
+        module_name: selectedModule || null,
+        poll: {
+          question: cleanQ,
+          options: cleanOpts,
+          allow_multiple: pollAllowMultiple,
+          closes_label: pollClosesLabel.trim() || null,
+        },
+      };
+
+      let response: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        response = await authFetch('/api/community/messages', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(pollPayload),
+        });
+        parsed = await parseApiJsonResponse(response);
+      } catch {
+        response = null;
       }
-      if (data.message) {
-        const created = data.message as CommunityPost;
-        setMessages((prev) => (prev.some((m) => m.id === created.id) ? prev : [...prev, created]));
+
+      let created: CommunityPost | null = null;
+      let pendingPollSql = false;
+
+      if (response && response.ok && parsed.isJson && parsed.data?.success && parsed.data?.message) {
+        created = parsed.data.message as CommunityPost;
+        pendingPollSql = Boolean(parsed.data.migrationPending);
+      } else if (
+        shouldUseDirectSupabaseFallback(response, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        const directRes = await insertMessageDirectSupabase(user, pollPayload);
+        created = directRes.message;
+        pendingPollSql = directRes.migrationPending;
+      } else {
+        throw new Error(
+          formatApiFailureMessage(response, parsed.data, 'No se pudo publicar la encuesta.')
+        );
+      }
+
+      if (created) {
+        setMessages((prev) => (prev.some((m) => m.id === created!.id) ? prev : [...prev, created!]));
         markChatChannelAsSeen(user.id, selectedChannel, created.created_at);
+        broadcastRealtimeEvent('new_message', { message: created });
       }
-      if (data.migrationPending) {
+      if (pendingPollSql) {
         setPollMigrationPending(true);
       }
       setShowPollComposer(false);
@@ -1212,21 +1492,45 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     if (!user || votingPollId) return;
     setVotingPollId(postId);
     try {
-      const response = await authFetch(`/api/community/polls/${encodeURIComponent(postId)}/vote`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ optionIndex }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.pollData) {
-        throw new Error(data.error || 'No se pudo registrar tu voto.');
+      let response: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        response = await authFetch(`/api/community/polls/${encodeURIComponent(postId)}/vote`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ optionIndex }),
+        });
+        parsed = await parseApiJsonResponse(response);
+      } catch {
+        response = null;
       }
-      if (data.migrationPending) {
-        setPollMigrationPending(true);
+
+      let nextPollData: ChatPollData | null = null;
+      if (response && response.ok && parsed.isJson && parsed.data?.pollData) {
+        nextPollData = parsed.data.pollData as ChatPollData;
+        if (parsed.data.migrationPending) {
+          setPollMigrationPending(true);
+        }
+      } else if (
+        shouldUseDirectSupabaseFallback(response, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        nextPollData = await votePollDirectSupabase(user, postId, optionIndex);
+      } else {
+        throw new Error(
+          formatApiFailureMessage(response, parsed.data, 'No se pudo registrar tu voto.')
+        );
       }
-      setMessages((prev) =>
-        prev.map((m) => (m.id === postId ? { ...m, poll_data: data.pollData as ChatPollData } : m))
-      );
+
+      if (nextPollData) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === postId ? { ...m, poll_data: nextPollData! } : m))
+        );
+        broadcastRealtimeEvent('poll_updated', { postId, pollData: nextPollData });
+      }
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo registrar tu voto.' });
     } finally {
@@ -1238,18 +1542,46 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
     if (!user || closingPollId) return;
     setClosingPollId(msg.id);
     try {
-      const response = await authFetch(`/api/community/polls/${encodeURIComponent(msg.id)}/close`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_closed: nextClosed }),
-      });
-      const data = await response.json().catch(() => ({}));
-      if (!response.ok || !data.pollData) {
-        throw new Error(data.error || 'No se pudo actualizar el estado de la encuesta.');
+      let response: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        response = await authFetch(`/api/community/polls/${encodeURIComponent(msg.id)}/close`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_closed: nextClosed }),
+        });
+        parsed = await parseApiJsonResponse(response);
+      } catch {
+        response = null;
       }
-      setMessages((prev) =>
-        prev.map((m) => (m.id === msg.id ? { ...m, poll_data: data.pollData as ChatPollData } : m))
-      );
+
+      let nextPollData: ChatPollData | null = null;
+      if (response && response.ok && parsed.isJson && parsed.data?.pollData) {
+        nextPollData = parsed.data.pollData as ChatPollData;
+      } else if (
+        shouldUseDirectSupabaseFallback(response, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        nextPollData = await closePollDirectSupabase(user, msg.id, nextClosed);
+      } else {
+        throw new Error(
+          formatApiFailureMessage(
+            response,
+            parsed.data,
+            'No se pudo actualizar el estado de la encuesta.'
+          )
+        );
+      }
+
+      if (nextPollData) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, poll_data: nextPollData! } : m))
+        );
+        broadcastRealtimeEvent('poll_updated', { postId: msg.id, pollData: nextPollData });
+      }
     } catch (err: any) {
       setFeedback({ type: 'error', text: err?.message || 'No se pudo actualizar la encuesta.' });
     } finally {
@@ -1258,36 +1590,84 @@ const CommunitySection: React.FC<CommunitySectionProps> = ({ user, unreadByChann
   };
 
   const handleTogglePin = async (msg: CommunityPost) => {
-    if (!isStaff) return;
+    if (!isStaff || !user) return;
     try {
-      const response = await authFetch(`/api/community/messages/${encodeURIComponent(msg.id)}/pin`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ is_pinned: !msg.is_pinned })
-      });
-      const data = await response.json().catch(() => ({}));
-      if (response.ok && data.success) {
+      const nextPinned = !msg.is_pinned;
+      let response: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        response = await authFetch(`/api/community/messages/${encodeURIComponent(msg.id)}/pin`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ is_pinned: nextPinned })
+        });
+        parsed = await parseApiJsonResponse(response);
+      } catch {
+        response = null;
+      }
+
+      if (response && response.ok && parsed.isJson && parsed.data?.success) {
         setMessages((prev) =>
-          prev.map((m) => (m.id === msg.id ? { ...m, is_pinned: !msg.is_pinned } : m))
+          prev.map((m) => (m.id === msg.id ? { ...m, is_pinned: nextPinned } : m))
+        );
+        broadcastRealtimeEvent('message_pinned', { messageId: msg.id, is_pinned: nextPinned });
+      } else if (
+        shouldUseDirectSupabaseFallback(response, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        await togglePinDirectSupabase(user, msg.id, nextPinned);
+        setMessages((prev) =>
+          prev.map((m) => (m.id === msg.id ? { ...m, is_pinned: nextPinned } : m))
+        );
+        broadcastRealtimeEvent('message_pinned', { messageId: msg.id, is_pinned: nextPinned });
+      } else {
+        throw new Error(
+          formatApiFailureMessage(response, parsed.data, 'No se pudo actualizar el mensaje fijado.')
         );
       }
-    } catch {
-      setFeedback({ type: 'error', text: 'No se pudo actualizar el mensaje fijado.' });
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo actualizar el mensaje fijado.' });
     }
   };
 
   const handleDeleteMessage = async (msg: CommunityPost) => {
     const canDelete = isStaff || msg.author_id === user?.id;
-    if (!canDelete) return;
+    if (!canDelete || !user) return;
     try {
-      const response = await authFetch(`/api/community/messages/${encodeURIComponent(msg.id)}`, {
-        method: 'DELETE'
-      });
-      if (response.ok) {
-        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+      let response: Response | null = null;
+      let parsed: { data: any; rawText: string; isJson: boolean } = {
+        data: {},
+        rawText: '',
+        isJson: false,
+      };
+      try {
+        response = await authFetch(`/api/community/messages/${encodeURIComponent(msg.id)}`, {
+          method: 'DELETE'
+        });
+        parsed = await parseApiJsonResponse(response);
+      } catch {
+        response = null;
       }
-    } catch {
-      setFeedback({ type: 'error', text: 'No se pudo eliminar el mensaje.' });
+
+      if (response && response.ok && parsed.isJson) {
+        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        broadcastRealtimeEvent('message_deleted', { messageId: msg.id });
+      } else if (
+        shouldUseDirectSupabaseFallback(response, parsed.data, parsed.isJson, parsed.rawText)
+      ) {
+        await deleteMessageDirectSupabase(user, msg);
+        setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+        broadcastRealtimeEvent('message_deleted', { messageId: msg.id });
+      } else {
+        throw new Error(
+          formatApiFailureMessage(response, parsed.data, 'No se pudo eliminar el mensaje.')
+        );
+      }
+    } catch (err: any) {
+      setFeedback({ type: 'error', text: err?.message || 'No se pudo eliminar el mensaje.' });
     }
   };
 

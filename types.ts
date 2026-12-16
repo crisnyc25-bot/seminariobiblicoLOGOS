@@ -113,6 +113,7 @@ export interface InstitutionalSettings {
   maintenance_message?: string;
   maintenance_verse?: string;
   annual_rotation_schedule?: AnnualRotationSchedule | null;
+  site_cms_config?: SiteCmsConfig | null;
   updated_at?: string;
 }
 
@@ -330,8 +331,9 @@ export interface DocumentItem {
   title: string;
   description: string;
   url: string;
-  icon: string;
-  accentClass: string;
+  type?: 'PDF' | 'PPTX' | 'DRIVE' | 'LINK';
+  icon?: string;
+  accentClass?: string;
 }
 
 export interface ToolItem {
@@ -510,4 +512,322 @@ export interface AnnualRotationSchedule {
   updated_at?: string;
   updated_by_name?: string | null;
 }
+
+export interface CmsMetricItem {
+  id: string;
+  label: string;
+  value: string;
+}
+
+export interface CmsNavLink {
+  id: string;
+  label: string;
+  href: string;
+  visible: boolean;
+}
+
+export interface CmsHistoryMilestone {
+  id: string;
+  year: string;
+  badge?: string;
+  title: string;
+  detail: string;
+  isFuture?: boolean;
+}
+
+export interface CmsPillarItem {
+  id: string;
+  num: string;
+  icon: string;
+  title: string;
+  text: string;
+}
+
+export interface CmsCampusTab {
+  id: string;
+  label: string;
+  icon: string;
+  kicker: string;
+  title: string;
+  description: string;
+  highlights: string[];
+}
+
+export interface CmsCurriculumCycle {
+  id: string;
+  step: string;
+  name: string;
+  years: string;
+  yearRange: [number, number];
+  focus: string;
+  description: string;
+  certificateNote: string;
+  subjectsByYear: {
+    yearLabel: string;
+    subjects: string[];
+  }[];
+}
+
+export interface CmsMethodologyStep {
+  id: string;
+  step: string;
+  icon: string;
+  title: string;
+  detail: string;
+  highlight?: boolean;
+}
+
+export interface CmsRequirementItem {
+  id: string;
+  icon: string;
+  boldPrefix: string;
+  text: string;
+}
+
+export interface CmsTeamMember {
+  id: string;
+  name: string;
+  role: string;
+  bio: string;
+  photo: string;
+}
+
+export interface CmsTestimonialItem {
+  id: string;
+  studentName: string;
+  cohortOrYear: string;
+  quote: string;
+  authorized: boolean;
+}
+
+export interface CmsFaqItem {
+  id: string;
+  question: string;
+  answer: string;
+}
+
+export interface CmsSectionHeaderCopy {
+  eyebrow: string;
+  title: string;
+  subtitle: string;
+}
+
+export interface CmsCustomBlock {
+  id: string;
+  title: string;
+  subtitle: string;
+  body: string;
+  placement: 'landing' | 'dashboard' | 'students' | 'all';
+  tone: 'info' | 'highlight' | 'warning' | 'success';
+  ctaLabel?: string;
+  ctaHref?: string;
+  visible: boolean;
+}
+
+export interface SiteCmsConfig {
+  version: number;
+  updated_at?: string;
+  updated_by_name?: string | null;
+  brand: {
+    institutionName: string;
+    institutionShortName: string;
+    headerTopSubtitle: string;
+    headerBadgeLabel: string;
+    slogan: string;
+    latinSlogan: string;
+    foundedYearLabel: string;
+    heroCampusLabel: string;
+    heroCampusSubLabel: string;
+    loginModalSubtitle: string;
+    loginModalDescription: string;
+    portalFooterTitle: string;
+    publicFooterCopyright: string;
+    footerNavLinks: CmsNavLink[];
+  };
+  landing: {
+    sectionVisibility: {
+      historia: boolean;
+      identidad: boolean;
+      bandaContraste: boolean;
+      campus: boolean;
+      formacion: boolean;
+      metodologia: boolean;
+      horariosAranceles: boolean;
+      comunidadDocente: boolean;
+      testimonios: boolean;
+      faq: boolean;
+      inscripcion: boolean;
+    };
+    hero: {
+      eyebrow: string;
+      titlePrefix: string;
+      titleHighlight: string;
+      slogan: string;
+      description: string;
+      ctaApplyLabel: string;
+      ctaLoginLabel: string;
+      ctaReturnLabel: string;
+      imageUrl: string;
+      metrics: CmsMetricItem[];
+    };
+    history: {
+      eyebrow: string;
+      title: string;
+      leadText: string;
+      leadHighlightText: string;
+      leadTailText: string;
+      sideSummary: string;
+      photoCaptionEyebrow: string;
+      photoCaptionText: string;
+      photoUrl: string;
+      milestones: CmsHistoryMilestone[];
+    };
+    identity: {
+      eyebrow: string;
+      title: string;
+      intro: string;
+      visionTitle: string;
+      visionBadge: string;
+      visionText: string;
+      missionTitle: string;
+      missionBadge: string;
+      missionText: string;
+      pillars: CmsPillarItem[];
+      contrastBand: {
+        eyebrow: string;
+        quote: string;
+        metrics: CmsMetricItem[];
+      };
+    };
+    campus: {
+      eyebrow: string;
+      title: string;
+      description: string;
+      photoKicker: string;
+      photoCaption: string;
+      photoUrl: string;
+      footerNote: string;
+      footerLinkLabel: string;
+      tabs: CmsCampusTab[];
+    };
+    curriculum: {
+      eyebrow: string;
+      title: string;
+      description: string;
+      summaryMetrics: CmsMetricItem[];
+      cycles: CmsCurriculumCycle[];
+      certifications: {
+        eyebrow: string;
+        title: string;
+        description: string;
+      };
+      ctaBlock: {
+        title: string;
+        description: string;
+        applyLabel: string;
+        statusLabel: string;
+      };
+    };
+    methodology: {
+      eyebrow: string;
+      title: string;
+      description: string;
+      photoKicker: string;
+      photoCaption: string;
+      photoUrl: string;
+      humanSealLabel: string;
+      steps: CmsMethodologyStep[];
+    };
+    practical: {
+      eyebrow: string;
+      title: string;
+      description: string;
+      scheduleCard: {
+        badge: string;
+        title: string;
+        headline: string;
+        items: string[];
+      };
+      requirementsCard: {
+        badge: string;
+        title: string;
+        intro: string;
+        items: CmsRequirementItem[];
+      };
+      feesCard: {
+        badge: string;
+        titlePrefix: string;
+        enrollmentLabel: string;
+        monthlyLabel: string;
+        note: string;
+        linkLabel: string;
+      };
+    };
+    team: {
+      eyebrow: string;
+      title: string;
+      description: string;
+      members: CmsTeamMember[];
+      testimonialsTitle: string;
+      testimonials: CmsTestimonialItem[];
+    };
+    faq: {
+      eyebrow: string;
+      title: string;
+      description: string;
+      items: CmsFaqItem[];
+    };
+    enrollmentCta: {
+      title: string;
+      description: string;
+      applyLabel: string;
+      statusLabel: string;
+      loggedText: string;
+      guestText: string;
+      loginButtonLabel: string;
+      returnButtonLabel: string;
+    };
+  };
+  portal: {
+    hubTitle: string;
+    hubSubtitle: string;
+    hubStaffSectionTitle: string;
+    dockLabels: {
+      dashboard: string;
+      classes: string;
+      chat: string;
+      attendance: string;
+      grades: string;
+      teacher: string;
+      admin: string;
+      bible: string;
+    };
+    tabLabels: Record<string, string>;
+    dashboard: {
+      panelLabel: string;
+      staffBadge: string;
+      greetingPrefix: string;
+      studentSubtitle: string;
+      teacherSubtitle: string;
+      digitalCardButton: string;
+      quickAccessFinancesTitle: string;
+      quickAccessGradesTitle: string;
+      quickAccessAttendanceTitle: string;
+      quickAccessClassesTitle: string;
+    };
+    sectionHeaders: Record<string, CmsSectionHeaderCopy>;
+    documents: DocumentItem[];
+    tools: ToolItem[];
+    transfer: {
+      cardKicker: string;
+      proofTitle: string;
+      proofInstructions: string;
+      suggestedSubjectsTitle: string;
+      suggestedSubjects: string[];
+      contactCardTitle: string;
+    };
+    customBlocks: CmsCustomBlock[];
+  };
+}
+
 
